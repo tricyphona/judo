@@ -1,7 +1,9 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 const player = ref(localStorage.getItem('judo_player') || '')
+const now = ref(new Date())
+let clockTimer = null
 const nameInput = ref('')
 const knownPlayers = ref([])
 const myMatches = ref([])
@@ -10,6 +12,7 @@ const error = ref('')
 const loading = ref(false)
 
 onMounted(async () => {
+  clockTimer = setInterval(() => { now.value = new Date() }, 60_000)
   try {
     const [p, m] = await Promise.all([
       fetch('/api/players').then((r) => r.json()),
@@ -59,8 +62,20 @@ function logout() {
   localStorage.removeItem('judo_player')
 }
 
-const nextMatch = computed(() => myMatches.value[0] || null)
-const upcoming = computed(() => myMatches.value.slice(1))
+onBeforeUnmount(() => clearInterval(clockTimer))
+
+function matchMinutes(m) {
+  const [h, min] = m.start_time.split(':').map(Number)
+  return h * 60 + min
+}
+
+const nowMinutes = computed(() => now.value.getHours() * 60 + now.value.getMinutes())
+
+const isPassed = (m) => matchMinutes(m) < nowMinutes.value
+
+const nextMatch = computed(
+  () => myMatches.value.find((m) => !isPassed(m)) || null,
+)
 
 function opponentOf(m) {
   if (!player.value) return ''
@@ -103,14 +118,19 @@ function opponentOf(m) {
           <p class="time">at <strong>{{ nextMatch.start_time }}</strong></p>
           <p class="vs">against {{ opponentOf(nextMatch) }}</p>
         </template>
+        <p v-else-if="myMatches.length">All your matches have passed. Good job today!</p>
         <p v-else>No matches scheduled for you yet.</p>
         <button class="ghost" @click="logout">Not you? Switch player</button>
       </div>
 
-      <div v-if="upcoming.length" class="card">
-        <h2>Your other matches</h2>
+      <div v-if="myMatches.length" class="card">
+        <h2>Your matches</h2>
         <ul class="match-list">
-          <li v-for="m in upcoming" :key="m.id">
+          <li
+            v-for="m in myMatches"
+            :key="m.id"
+            :class="{ passed: isPassed(m), next: m === nextMatch }"
+          >
             <span class="mat">Mat {{ m.mat }}</span>
             <span class="when">{{ m.start_time }}</span>
             <span class="opp">vs {{ opponentOf(m) }}</span>
@@ -121,7 +141,7 @@ function opponentOf(m) {
       <div class="card">
         <h2>All matches</h2>
         <ul class="match-list">
-          <li v-for="m in allMatches" :key="m.id">
+          <li v-for="m in allMatches" :key="m.id" :class="{ passed: isPassed(m) }">
             <span class="mat">Mat {{ m.mat }}</span>
             <span class="when">{{ m.start_time }}</span>
             <span class="opp">{{ m.player1 }} vs {{ m.player2 }}</span>

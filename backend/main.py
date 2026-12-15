@@ -44,12 +44,12 @@ def _seed() -> None:
     """Demo data so the app works before the admin uploads a sheet."""
     global matches
     demo = [
-        (1, 1, "09:00", "Anna de Vries", "Sanne Jansen"),
-        (2, 2, "09:00", "Peter Bakker", "Lars Mulder"),
-        (3, 1, "09:15", "Emma Visser", "Anna de Vries"),
-        (4, 3, "09:15", "Daan Smit", "Fleur Hendriks"),
-        (5, 2, "09:30", "Sanne Jansen", "Lars Mulder"),
-        (6, 1, "09:30", "Peter Bakker", "Emma Visser"),
+        (1, 1, "23:30", "Anna de Vries", "Sanne Jansen"),
+        (2, 2, "23:50", "Peter Bakker", "Lars Mulder"),
+        (3, 1, "23:45", "Emma Visser", "Anna de Vries"),
+        (4, 3, "23:30", "Daan Smit", "Fleur Hendriks"),
+        (5, 2, "23:40", "Sanne Jansen", "Lars Mulder"),
+        (6, 1, "23:45", "Peter Bakker", "Emma Visser"),
     ]
     matches = [Match(id=i, mat=m, start_time=t, player1=p1, player2=p2)
                for i, m, t, p1, p2 in demo]

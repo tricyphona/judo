@@ -148,3 +148,11 @@ h2 {
   margin-left: auto;
   text-align: right;
 }
+
+.match-list li.passed {
+  opacity: 0.4;
+}
+
+.match-list li.next {
+  font-weight: 700;
+}
