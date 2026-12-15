@@ -27,8 +27,13 @@ async function loadPublicData({ silent = false } = {}) {
   }
 }
 
+async function backgroundRefresh() {
+  await loadPublicData({ silent: true })
+  await refreshMyMatches()
+}
+
 function onFocus() {
-  loadPublicData({ silent: true })
+  backgroundRefresh()
 }
 
 async function refreshMyMatches() {
@@ -50,10 +55,7 @@ async function refreshMyMatches() {
 
 onMounted(async () => {
   clockTimer = setInterval(() => { now.value = new Date() }, 60_000)
-  pollTimer = setInterval(async () => {
-    await loadPublicData({ silent: true })
-    await refreshMyMatches()
-  }, 30_000)
+  pollTimer = setInterval(backgroundRefresh, 30_000)
   window.addEventListener('focus', onFocus)
   await loadPublicData()
   if (player.value) await loadSchedule(player.value)
