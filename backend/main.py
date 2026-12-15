@@ -59,8 +59,8 @@ def _seed() -> None:
            (players[4], players[5]), (players[6], players[7])]
     )
     # Minutes from now: some in the past, some roughly now, rest in the future.
-    offsets = [-15, 0, 15, 30, 45, -15, 0, 15, 30, 45,
-               60, 75, 90, 105, 120, 135, 150, 165, 180, 195]
+    offsets = [-15, 0, 15, 30, 45, -15, 0, 2, 5, 7, 10,
+               75, 90, 105, 120, 135, 150, 165, 180, 195]
     now = datetime.now()
     end_of_day = now.replace(hour=23, minute=59, second=0, microsecond=0)
 
