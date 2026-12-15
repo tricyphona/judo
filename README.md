@@ -154,6 +154,31 @@ like `09:00` or `09:00:00` are accepted.
 cd backend && .venv/bin/python test_api.py
 ```
 
+## Monitoring (Prometheus + Grafana)
+
+The backend exposes Prometheus metrics at **http://localhost:8000/metrics**:
+
+- `judo_http_requests_total` — request count by method, path, status code
+- `judo_http_request_duration_seconds` — latency histogram by method, path
+- plus the standard process metrics (CPU, memory, ...) from `prometheus-client`
+
+To run the monitoring stack (needs Docker):
+
+```bash
+cd monitoring
+docker compose up -d
+```
+
+- Prometheus UI: http://localhost:9090 (scrapes the backend every 15 s)
+- Grafana: http://localhost:3000 (login `admin` / `admin`, Prometheus datasource is pre-provisioned)
+
+Useful starter queries in Grafana: `rate(judo_http_requests_total[1m])` for requests/sec,
+`histogram_quantile(0.95, rate(judo_http_request_duration_seconds_bucket[5m]))` for p95 latency.
+
+Note: the compose file scrapes `host.docker.internal:8000`, so run the backend on the
+host (not in Docker), e.g. on match day on the 10-year-old laptop:
+`.venv/bin/python -m uvicorn main:app --host 0.0.0.0 --port 8000`.
+
 ## Future ideas (not built yet)
 
 - Floor-plan view of the mats with the player's own mat highlighted

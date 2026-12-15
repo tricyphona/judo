@@ -9,14 +9,46 @@ from __future__ import annotations
 import io
 import re
 from datetime import datetime, time, timedelta
+from time import perf_counter
 from typing import Optional
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile, Response
 from fastapi.middleware.cors import CORSMiddleware
 from openpyxl import load_workbook
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from pydantic import BaseModel
 
 app = FastAPI(title="Judo Tournament Mats")
+
+# ------------------------------------------------------------- prometheus
+
+REQUEST_COUNT = Counter(
+    "judo_http_requests_total", "Total HTTP requests", ["method", "path", "status"]
+)
+REQUEST_LATENCY = Histogram(
+    "judo_http_request_duration_seconds", "HTTP request latency in seconds",
+    ["method", "path"], buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5),
+)
+
+
+@app.middleware("http")
+async def metrics_middleware(request: Request, call_next):
+    start = perf_counter()
+    response = await call_next(request)
+    duration = perf_counter() - start
+    labels = {
+        "method": request.method,
+        "path": request.url.path,
+        "status": str(response.status_code),
+    }
+    REQUEST_COUNT.labels(**labels).inc()
+    REQUEST_LATENCY.labels(method=request.method, path=request.url.path).observe(duration)
+    return response
+
+
+@app.get("/metrics")
+def metrics():
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 app.add_middleware(
     CORSMiddleware,

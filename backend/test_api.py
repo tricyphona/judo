@@ -79,4 +79,13 @@ r = client.post("/api/admin/seed")
 assert r.json()["matches"] == 20, r.text
 print("reseed ok")
 
+# prometheus metrics endpoint
+r = client.get("/metrics")
+assert r.status_code == 200, r.text
+body = r.text
+assert "judo_http_requests_total" in body, body[:500]
+assert "judo_http_request_duration_seconds" in body, body[:500]
+assert 'path="/api/login"' in body, "login requests should be counted"
+print("metrics ok: counters and latency histogram exposed")
+
 print("ALL BACKEND TESTS PASSED")

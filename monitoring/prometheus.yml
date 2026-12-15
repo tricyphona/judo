@@ -1,0 +1,10 @@
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: judo-backend
+    static_configs:
+      # When the backend runs on the same host as docker compose:
+      - targets: ['host.docker.internal:8000']
+        labels:
+          app: judo-backend
