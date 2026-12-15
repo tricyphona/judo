@@ -1,0 +1,210 @@
+"""Judo tournament mat assignment API.
+
+Players enter their name and see which mat they are expected at and when.
+An admin uploads an Excel sheet with the match schedule.
+"""
+
+from __future__ import annotations
+
+import io
+import re
+from datetime import datetime, time
+from typing import Optional
+
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from openpyxl import load_workbook
+from pydantic import BaseModel
+
+app = FastAPI(title="Judo Tournament Mats")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # dev: Vite dev server
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+# ---------------------------------------------------------------- data store
+
+class Match(BaseModel):
+    id: int
+    mat: int
+    start_time: str  # "HH:MM"
+    player1: str
+    player2: str
+
+
+# In-memory store; replaced wholesale on each admin upload.
+matches: list[Match] = []
+
+
+def _seed() -> None:
+    """Demo data so the app works before the admin uploads a sheet."""
+    global matches
+    demo = [
+        (1, 1, "09:00", "Anna de Vries", "Sanne Jansen"),
+        (2, 2, "09:00", "Peter Bakker", "Lars Mulder"),
+        (3, 1, "09:15", "Emma Visser", "Anna de Vries"),
+        (4, 3, "09:15", "Daan Smit", "Fleur Hendriks"),
+        (5, 2, "09:30", "Sanne Jansen", "Lars Mulder"),
+        (6, 1, "09:30", "Peter Bakker", "Emma Visser"),
+    ]
+    matches = [Match(id=i, mat=m, start_time=t, player1=p1, player2=p2)
+               for i, m, t, p1, p2 in demo]
+
+
+_seed()
+
+
+# ------------------------------------------------------------------- helpers
+
+def _norm(name: str) -> str:
+    return re.sub(r"\s+", " ", name.strip().lower())
+
+
+def _find_player(name: str) -> Optional[str]:
+    """Return the canonical stored spelling of a player name, if known."""
+    target = _norm(name)
+    for m in matches:
+        for p in (m.player1, m.player2):
+            if _norm(p) == target:
+                return p
+    return None
+
+
+def _player_matches(player: str) -> list[Match]:
+    return sorted(
+        (m for m in matches if player in (m.player1, m.player2)),
+        key=lambda m: m.start_time,
+    )
+
+
+def _parse_time(value) -> str:
+    if isinstance(value, time):
+        return value.strftime("%H:%M")
+    if isinstance(value, datetime):
+        return value.strftime("%H:%M")
+    text = str(value).strip()
+    for fmt in ("%H:%M", "%H:%M:%S"):
+        try:
+            return datetime.strptime(text, fmt).strftime("%H:%M")
+        except ValueError:
+            continue
+    raise ValueError(f"cannot parse time: {value!r}")
+
+
+def _parse_mat(value) -> int:
+    text = str(value).strip()
+    digits = re.sub(r"[^0-9]", "", text)
+    if not digits:
+        raise ValueError(f"cannot parse mat: {value!r}")
+    return int(digits)
+
+
+# ------------------------------------------------------------------ endpoints
+
+class LoginRequest(BaseModel):
+    name: str
+
+
+class LoginResponse(BaseModel):
+    player: str
+    matches: list[Match]
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok", "matches": len(matches)}
+
+
+@app.get("/api/matches", response_model=list[Match])
+def get_matches():
+    """Public: every match on every mat (names are visible to everyone)."""
+    return sorted(matches, key=lambda m: (m.mat, m.start_time))
+
+
+@app.get("/api/players", response_model=list[str])
+def get_players():
+    names = {p for m in matches for p in (m.player1, m.player2)}
+    return sorted(names)
+
+
+@app.post("/api/login", response_model=LoginResponse)
+def login(req: LoginRequest):
+    player = _find_player(req.name)
+    if player is None:
+        raise HTTPException(status_code=404, detail="Player not found")
+    return LoginResponse(player=player, matches=_player_matches(player))
+
+
+@app.post("/api/admin/seed")
+def reseed():
+    _seed()
+    return {"status": "ok", "matches": len(matches)}
+
+
+@app.post("/api/admin/upload")
+async def upload_sheet(file: UploadFile = File(...)):
+    """Admin uploads an .xlsx with columns: player1, player2, mat, time.
+
+    Header names are matched case-insensitively and tolerate small variations
+    (e.g. 'Player 1', 'Mat', 'Start time', 'Tijd').
+    """
+    if not file.filename or not file.filename.lower().endswith((".xlsx", ".xlsm")):
+        raise HTTPException(status_code=400, detail="Upload an .xlsx file")
+
+    content = await file.read()
+    try:
+        wb = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Could not read Excel file")
+
+    ws = wb.active
+    rows = list(ws.iter_rows(values_only=True))
+    if not rows:
+        raise HTTPException(status_code=400, detail="Excel file is empty")
+
+    headers = [str(c).strip().lower() if c is not None else "" for c in rows[0]]
+
+    def col(*keywords: str) -> Optional[int]:
+        for i, h in enumerate(headers):
+            if any(k in h for k in keywords):
+                return i
+        return None
+
+    c_p1 = col("player 1", "player1", "speler 1", "name 1", "naam 1")
+    c_p2 = col("player 2", "player2", "speler 2", "name 2", "naam 2", "opponent")
+    c_mat = col("mat")
+    c_time = col("time", "tijd", "start")
+    if c_p1 is None or c_mat is None or c_time is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Need columns for player 1, mat and time (player 2 optional)",
+        )
+
+    global matches
+    new_matches: list[Match] = []
+    for row in rows[1:]:
+        if row is None or all(c is None or str(c).strip() == "" for c in row):
+            continue
+        try:
+            p1 = str(row[c_p1]).strip()
+            p2 = str(row[c_p2]).strip() if c_p2 is not None and row[c_p2] else "TBD"
+            mat = _parse_mat(row[c_mat])
+            start = _parse_time(row[c_time])
+        except (ValueError, IndexError) as exc:
+            raise HTTPException(status_code=422, detail=f"Bad row {row!r}: {exc}")
+        if not p1:
+            continue
+        new_matches.append(Match(
+            id=len(new_matches) + 1, mat=mat, start_time=start,
+            player1=p1, player2=p2,
+        ))
+
+    if not new_matches:
+        raise HTTPException(status_code=400, detail="No match rows found in sheet")
+
+    matches = new_matches
+    return {"status": "ok", "matches": len(matches)}

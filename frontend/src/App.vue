@@ -1,0 +1,133 @@
+<script setup>
+import { computed, onMounted, ref } from 'vue'
+
+const player = ref(localStorage.getItem('judo_player') || '')
+const nameInput = ref('')
+const knownPlayers = ref([])
+const myMatches = ref([])
+const allMatches = ref([])
+const error = ref('')
+const loading = ref(false)
+
+onMounted(async () => {
+  try {
+    const [p, m] = await Promise.all([
+      fetch('/api/players').then((r) => r.json()),
+      fetch('/api/matches').then((r) => r.json()),
+    ])
+    knownPlayers.value = p
+    allMatches.value = m
+  } catch {
+    error.value = 'Could not reach the server. Is the backend running?'
+  }
+  if (player.value) await loadSchedule(player.value)
+})
+
+async function loadSchedule(name) {
+  loading.value = true
+  error.value = ''
+  try {
+    const res = await fetch('/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    })
+    if (res.status === 404) {
+      error.value = `No player found named "${name}". Check the spelling.`
+      return
+    }
+    if (!res.ok) throw new Error('login failed')
+    const data = await res.json()
+    player.value = data.player
+    myMatches.value = data.matches
+    localStorage.setItem('judo_player', data.player)
+  } catch {
+    error.value = 'Something went wrong while logging in.'
+  } finally {
+    loading.value = false
+  }
+}
+
+function login() {
+  if (nameInput.value.trim()) loadSchedule(nameInput.value.trim())
+}
+
+function logout() {
+  player.value = ''
+  myMatches.value = []
+  nameInput.value = ''
+  localStorage.removeItem('judo_player')
+}
+
+const nextMatch = computed(() => myMatches.value[0] || null)
+const upcoming = computed(() => myMatches.value.slice(1))
+
+function opponentOf(m) {
+  if (!player.value) return ''
+  return m.player1 === player.value ? m.player2 : m.player1
+}
+</script>
+
+<template>
+  <main class="page">
+    <header class="header">
+      <h1>Tatami Schedule</h1>
+      <p class="sub">Judo tournament — find your mat and start time</p>
+    </header>
+
+    <!-- Login view -->
+    <section v-if="!player" class="card login-card">
+      <label for="name">Your name</label>
+      <input
+        id="name"
+        v-model="nameInput"
+        list="players"
+        placeholder="e.g. Anna de Vries"
+        @keyup.enter="login"
+      />
+      <datalist id="players">
+        <option v-for="p in knownPlayers" :key="p" :value="p" />
+      </datalist>
+      <button :disabled="loading || !nameInput.trim()" @click="login">
+        {{ loading ? 'Looking you up…' : 'Find my matches' }}
+      </button>
+      <p v-if="error" class="error">{{ error }}</p>
+    </section>
+
+    <!-- Personal schedule view -->
+    <section v-else>
+      <div class="card highlight">
+        <p class="hi">Hi {{ player }},</p>
+        <template v-if="nextMatch">
+          <p class="big">You are expected at <strong>mat {{ nextMatch.mat }}</strong></p>
+          <p class="time">at <strong>{{ nextMatch.start_time }}</strong></p>
+          <p class="vs">against {{ opponentOf(nextMatch) }}</p>
+        </template>
+        <p v-else>No matches scheduled for you yet.</p>
+        <button class="ghost" @click="logout">Not you? Switch player</button>
+      </div>
+
+      <div v-if="upcoming.length" class="card">
+        <h2>Your other matches</h2>
+        <ul class="match-list">
+          <li v-for="m in upcoming" :key="m.id">
+            <span class="mat">Mat {{ m.mat }}</span>
+            <span class="when">{{ m.start_time }}</span>
+            <span class="opp">vs {{ opponentOf(m) }}</span>
+          </li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h2>All matches</h2>
+        <ul class="match-list">
+          <li v-for="m in allMatches" :key="m.id">
+            <span class="mat">Mat {{ m.mat }}</span>
+            <span class="when">{{ m.start_time }}</span>
+            <span class="opp">{{ m.player1 }} vs {{ m.player2 }}</span>
+          </li>
+        </ul>
+      </div>
+    </section>
+  </main>
+</template>
