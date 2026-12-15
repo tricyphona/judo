@@ -156,3 +156,25 @@ h2 {
 .match-list li.next {
   font-weight: 700;
 }
+
+.fold-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font-size: inherit;
+  cursor: pointer;
+}
+
+.fold-toggle h2 {
+  margin: 0;
+}
+
+.fold-toggle .caret {
+  color: #94a3b8;
+  font-size: 1.2rem;
+  line-height: 1;
+}

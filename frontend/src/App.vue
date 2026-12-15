@@ -10,9 +10,9 @@ const myMatches = ref([])
 const allMatches = ref([])
 const error = ref('')
 const loading = ref(false)
+const showAll = ref(true)
 
-onMounted(async () => {
-  clockTimer = setInterval(() => { now.value = new Date() }, 60_000)
+async function loadPublicData() {
   try {
     const [p, m] = await Promise.all([
       fetch('/api/players').then((r) => r.json()),
@@ -23,6 +23,12 @@ onMounted(async () => {
   } catch {
     error.value = 'Could not reach the server. Is the backend running?'
   }
+}
+
+onMounted(async () => {
+  clockTimer = setInterval(() => { now.value = new Date() }, 60_000)
+  window.addEventListener('focus', loadPublicData)
+  await loadPublicData()
   if (player.value) await loadSchedule(player.value)
 })
 
@@ -44,6 +50,7 @@ async function loadSchedule(name) {
     player.value = data.player
     myMatches.value = data.matches
     localStorage.setItem('judo_player', data.player)
+    await loadPublicData()
   } catch {
     error.value = 'Something went wrong while logging in.'
   } finally {
@@ -62,7 +69,10 @@ function logout() {
   localStorage.removeItem('judo_player')
 }
 
-onBeforeUnmount(() => clearInterval(clockTimer))
+onBeforeUnmount(() => {
+  clearInterval(clockTimer)
+  window.removeEventListener('focus', loadPublicData)
+})
 
 function matchMinutes(m) {
   const [h, min] = m.start_time.split(':').map(Number)
@@ -139,8 +149,11 @@ function opponentOf(m) {
       </div>
 
       <div class="card">
-        <h2>All matches</h2>
-        <ul class="match-list">
+        <button class="fold-toggle" @click="showAll = !showAll">
+          <h2>All matches</h2>
+          <span class="caret">{{ showAll ? '−' : '+' }}</span>
+        </button>
+        <ul v-show="showAll" class="match-list">
           <li v-for="m in allMatches" :key="m.id" :class="{ passed: isPassed(m) }">
             <span class="mat">Mat {{ m.mat }}</span>
             <span class="when">{{ m.start_time }}</span>
