@@ -7,7 +7,7 @@ sheet with the full schedule.
 - **Backend:** FastAPI (`backend/main.py`), in-memory store, Excel upload via openpyxl
 - **Frontend:** Vue 3 + Vite (`frontend/`), single page: name login → personal schedule
 
-## Install from scratch (for non-technical users)
+## Install from scratch
 
 You need three free programs installed once: **Python**, **Node.js**, and **uv**.
 Everything after that is copy-paste commands. Works on Windows, macOS and Linux.
