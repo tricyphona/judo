@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 const player = ref(localStorage.getItem('judo_player') || '')
 const now = ref(new Date())
 let clockTimer = null
+let pollTimer = null
 const nameInput = ref('')
 const knownPlayers = ref([])
 const myMatches = ref([])
@@ -25,8 +26,29 @@ async function loadPublicData() {
   }
 }
 
+async function refreshMyMatches() {
+  if (!player.value) return
+  try {
+    const res = await fetch('/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: player.value }),
+    })
+    if (res.ok) {
+      const data = await res.json()
+      myMatches.value = data.matches
+    }
+  } catch {
+    // silent: next poll or reload will pick it up
+  }
+}
+
 onMounted(async () => {
   clockTimer = setInterval(() => { now.value = new Date() }, 60_000)
+  pollTimer = setInterval(async () => {
+    await loadPublicData()
+    await refreshMyMatches()
+  }, 30_000)
   window.addEventListener('focus', loadPublicData)
   await loadPublicData()
   if (player.value) await loadSchedule(player.value)
@@ -71,6 +93,7 @@ function logout() {
 
 onBeforeUnmount(() => {
   clearInterval(clockTimer)
+  clearInterval(pollTimer)
   window.removeEventListener('focus', loadPublicData)
 })
 
