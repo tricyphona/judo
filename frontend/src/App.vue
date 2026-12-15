@@ -13,7 +13,7 @@ const error = ref('')
 const loading = ref(false)
 const showAll = ref(true)
 
-async function loadPublicData() {
+async function loadPublicData({ silent = false } = {}) {
   try {
     const [p, m] = await Promise.all([
       fetch('/api/players').then((r) => r.json()),
@@ -21,9 +21,14 @@ async function loadPublicData() {
     ])
     knownPlayers.value = p
     allMatches.value = m
+    error.value = ''
   } catch {
-    error.value = 'Could not reach the server. Is the backend running?'
+    if (!silent) error.value = 'Could not load the schedule. Please try again in a minute.'
   }
+}
+
+function onFocus() {
+  loadPublicData({ silent: true })
 }
 
 async function refreshMyMatches() {
@@ -46,10 +51,10 @@ async function refreshMyMatches() {
 onMounted(async () => {
   clockTimer = setInterval(() => { now.value = new Date() }, 60_000)
   pollTimer = setInterval(async () => {
-    await loadPublicData()
+    await loadPublicData({ silent: true })
     await refreshMyMatches()
   }, 30_000)
-  window.addEventListener('focus', loadPublicData)
+  window.addEventListener('focus', onFocus)
   await loadPublicData()
   if (player.value) await loadSchedule(player.value)
 })
@@ -74,7 +79,7 @@ async function loadSchedule(name) {
     localStorage.setItem('judo_player', data.player)
     await loadPublicData()
   } catch {
-    error.value = 'Something went wrong while logging in.'
+    error.value = 'Something went wrong. Please try again in a minute.'
   } finally {
     loading.value = false
   }
@@ -94,7 +99,7 @@ function logout() {
 onBeforeUnmount(() => {
   clearInterval(clockTimer)
   clearInterval(pollTimer)
-  window.removeEventListener('focus', loadPublicData)
+  window.removeEventListener('focus', onFocus)
 })
 
 function matchMinutes(m) {
@@ -144,6 +149,7 @@ function opponentOf(m) {
 
     <!-- Personal schedule view -->
     <section v-else>
+      <p v-if="error" class="error banner">{{ error }}</p>
       <div class="card highlight">
         <p class="hi">Hi {{ player }},</p>
         <template v-if="nextMatch">
@@ -152,7 +158,7 @@ function opponentOf(m) {
           <p class="vs">against {{ opponentOf(nextMatch) }}</p>
         </template>
         <p v-else-if="myMatches.length">All your matches have passed. Good job today!</p>
-        <p v-else>No matches scheduled for you yet.</p>
+        <p v-else-if="!error">No matches scheduled for you yet.</p>
         <button class="ghost" @click="logout">Not you? Switch player</button>
       </div>
 
