@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import io
 import re
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from typing import Optional
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
@@ -41,18 +41,44 @@ matches: list[Match] = []
 
 
 def _seed() -> None:
-    """Demo data so the app works before the admin uploads a sheet."""
+    """Demo data so the app works before the admin uploads a sheet.
+
+    8 players, 5 matches each (20 total). Times are relative to now so a
+    tester immediately sees a passed (greyed), next (bold) and upcoming match.
+    """
     global matches
-    demo = [
-        (1, 1, "23:30", "Anna de Vries", "Sanne Jansen"),
-        (2, 2, "23:50", "Peter Bakker", "Lars Mulder"),
-        (3, 1, "23:45", "Emma Visser", "Anna de Vries"),
-        (4, 3, "23:30", "Daan Smit", "Fleur Hendriks"),
-        (5, 2, "23:40", "Sanne Jansen", "Lars Mulder"),
-        (6, 1, "23:45", "Peter Bakker", "Emma Visser"),
+    players = [
+        "Anna de Vries", "Sanne Jansen", "Peter Bakker", "Lars Mulder",
+        "Emma Visser", "Daan Smit", "Fleur Hendriks", "Jip de Groot",
     ]
-    matches = [Match(id=i, mat=m, start_time=t, player1=p1, player2=p2)
-               for i, m, t, p1, p2 in demo]
+    # 20 pairings; each player appears exactly 5 times.
+    pairings = (
+        [(players[i], players[(i + 3) % 8]) for i in range(8)]
+        + [(players[i], players[(i + 5) % 8]) for i in range(8)]
+        + [(players[0], players[1]), (players[2], players[3]),
+           (players[4], players[5]), (players[6], players[7])]
+    )
+    # Minutes from now: some in the past, some roughly now, rest in the future.
+    offsets = [-15, 0, 15, 30, 45, -15, 0, 15, 30, 45,
+               60, 75, 90, 105, 120, 135, 150, 165, 180, 195]
+    now = datetime.now()
+    end_of_day = now.replace(hour=23, minute=59, second=0, microsecond=0)
+
+    def at(offset: int) -> str:
+        # Clamp to 23:59 so times never wrap past midnight and stay sortable.
+        t = min(now + timedelta(minutes=offset), end_of_day)
+        return t.strftime("%H:%M")
+
+    matches = [
+        Match(
+            id=i + 1,
+            mat=(i % 3) + 1,
+            start_time=at(off),
+            player1=p1,
+            player2=p2,
+        )
+        for i, ((p1, p2), off) in enumerate(zip(pairings, offsets))
+    ]
 
 
 _seed()

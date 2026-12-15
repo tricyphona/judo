@@ -1,5 +1,6 @@
 """In-process API test using FastAPI TestClient (no network needed)."""
 import io
+from datetime import datetime
 
 from fastapi.testclient import TestClient
 from openpyxl import Workbook
@@ -8,26 +9,40 @@ from main import app
 
 client = TestClient(app)
 
-# health + seed data
+# health + seed data: 20 matches, 8 players, 5 matches each, times relative to now
 r = client.get("/api/health")
-assert r.status_code == 200 and r.json()["matches"] == 6, r.text
+assert r.status_code == 200 and r.json()["matches"] == 20, r.text
 print("health:", r.json())
 
 r = client.get("/api/players")
-assert r.status_code == 200 and "Anna de Vries" in r.json(), r.text
-print("players:", r.json())
+players = r.json()
+assert r.status_code == 200 and len(players) == 8 and "Anna de Vries" in players, r.text
+print("players:", players)
 
 r = client.get("/api/matches")
-assert r.status_code == 200 and len(r.json()) == 6, r.text
-print("matches:", len(r.json()))
+all_matches = r.json()
+assert r.status_code == 200 and len(all_matches) == 20, r.text
 
-# login: case-insensitive name match
+def to_min(t):
+    h, m = t.split(":")
+    return int(h) * 60 + int(m)
+
+now_min = datetime.now().hour * 60 + datetime.now().minute
+times = [to_min(m["start_time"]) for m in all_matches]
+assert min(times) < now_min < max(times), "seed should span past and future times"
+from collections import Counter
+counts = Counter(p for m in all_matches for p in (m["player1"], m["player2"]))
+assert set(counts.values()) == {5}, counts
+print("matches:", len(all_matches), "| each player has 5 | spans past/future ok")
+
+# login: case-insensitive name match, 5 matches sorted by time
 r = client.post("/api/login", json={"name": "anna de vries"})
 assert r.status_code == 200, r.text
 data = r.json()
 assert data["player"] == "Anna de Vries", data
-assert [m["mat"] for m in data["matches"]] == [1, 1], data
-assert data["matches"][0]["start_time"] == "09:00", data
+assert len(data["matches"]) == 5, data
+starts = [m["start_time"] for m in data["matches"]]
+assert starts == sorted(starts), starts
 print("login ok:", data["player"], [(m["mat"], m["start_time"]) for m in data["matches"]])
 
 # login: unknown player -> 404
@@ -61,7 +76,7 @@ print("bad file -> 400 ok")
 
 # restore demo data
 r = client.post("/api/admin/seed")
-assert r.json()["matches"] == 6, r.text
+assert r.json()["matches"] == 20, r.text
 print("reseed ok")
 
 print("ALL BACKEND TESTS PASSED")
