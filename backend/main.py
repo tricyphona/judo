@@ -60,7 +60,7 @@ def _seed() -> None:
     )
     # Minutes from now: some in the past, some roughly now, rest in the future.
     offsets = [-15, 0, 15, 30, 45, -15, 0, 2, 5, 7, 10,
-               75, 90, 105, 120, 135, 150, 165, 180, 195]
+               12, 14, 15, 17, 19, 20, 22, 25, 45]
     now = datetime.now()
     end_of_day = now.replace(hour=23, minute=59, second=0, microsecond=0)
 
