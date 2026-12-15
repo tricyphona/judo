@@ -12,6 +12,19 @@ const allMatches = ref([])
 const error = ref('')
 const loading = ref(false)
 const showAll = ref(true)
+const sortBy = ref('mat')
+const sortDir = ref(1)
+const matFilter = ref(0)
+const showControls = ref(false)
+
+const activeConfigLabel = computed(() => {
+  const parts = []
+  if (sortBy.value !== 'mat' || sortDir.value !== 1) {
+    parts.push(`${sortBy.value === 'mat' ? 'Mat' : 'Time'} ${sortDir.value === 1 ? '↑' : '↓'}`)
+  }
+  if (matFilter.value) parts.push(`Mat ${matFilter.value}`)
+  return parts.join(' · ')
+})
 
 async function loadPublicData({ silent = false } = {}) {
   try {
@@ -117,6 +130,35 @@ const nextMatch = computed(
   () => myMatches.value.find((m) => !isPassed(m)) || null,
 )
 
+const mats = computed(() =>
+  [...new Set(allMatches.value.map((m) => m.mat))].sort((a, b) => a - b),
+)
+
+const visibleMatches = computed(() => {
+  let list = allMatches.value
+  if (matFilter.value) list = list.filter((m) => m.mat === matFilter.value)
+  const key =
+    sortBy.value === 'mat'
+      ? (m) => [m.mat, matchMinutes(m)]
+      : (m) => [matchMinutes(m), m.mat]
+  return [...list].sort((a, b) => {
+    const ka = key(a)
+    const kb = key(b)
+    for (let i = 0; i < ka.length; i++) {
+      if (ka[i] !== kb[i]) return (ka[i] - kb[i]) * sortDir.value
+    }
+    return 0
+  })
+})
+
+function toggleSort(key) {
+  if (sortBy.value === key) sortDir.value *= -1
+  else {
+    sortBy.value = key
+    sortDir.value = 1
+  }
+}
+
 function opponentOf(m) {
   if (!player.value) return ''
   return m.player1 === player.value ? m.player2 : m.player1
@@ -184,8 +226,44 @@ function opponentOf(m) {
           <h2>All matches</h2>
           <span class="caret">{{ showAll ? '−' : '+' }}</span>
         </button>
+        <button v-show="showAll" class="mini-toggle" @click="showControls = !showControls">
+          Sort &amp; filter {{ showControls ? '−' : '+' }}
+          <span v-if="activeConfigLabel" class="config-summary">{{ activeConfigLabel }}</span>
+        </button>
+        <div v-show="showAll && showControls" class="controls">
+          <div class="btn-row">
+            <button
+              class="chip"
+              :class="{ active: sortBy === 'mat' }"
+              @click="toggleSort('mat')"
+            >
+              Mat{{ sortBy === 'mat' ? (sortDir === 1 ? ' ↑' : ' ↓') : '' }}
+            </button>
+            <button
+              class="chip"
+              :class="{ active: sortBy === 'time' }"
+              @click="toggleSort('time')"
+            >
+              Time{{ sortBy === 'time' ? (sortDir === 1 ? ' ↑' : ' ↓') : '' }}
+            </button>
+          </div>
+          <div class="btn-row">
+            <button class="chip" :class="{ active: matFilter === 0 }" @click="matFilter = 0">
+              All mats
+            </button>
+            <button
+              v-for="mat in mats"
+              :key="mat"
+              class="chip"
+              :class="{ active: matFilter === mat }"
+              @click="matFilter = mat"
+            >
+              Mat {{ mat }}
+            </button>
+          </div>
+        </div>
         <ul v-show="showAll" class="match-list">
-          <li v-for="m in allMatches" :key="m.id" :class="{ passed: isPassed(m) }">
+          <li v-for="m in visibleMatches" :key="m.id" :class="{ passed: isPassed(m) }">
             <span class="mat">Mat {{ m.mat }}</span>
             <span class="when">{{ m.start_time }}</span>
             <span class="opp">{{ m.player1 }} vs {{ m.player2 }}</span>
