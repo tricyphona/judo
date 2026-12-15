@@ -42,6 +42,13 @@ node_modules/
 jspm_packages/
 .venv/
 
+# IDE settings
+.idea/
+
+# Python cache
+__pycache__/
+*.pyc
+
 # Snowpack dependency directory (https://snowpack.dev/)
 web_modules/
 
