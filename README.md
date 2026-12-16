@@ -175,10 +175,6 @@ docker compose up -d
 Useful starter queries in Grafana: `rate(judo_http_requests_total[1m])` for requests/sec,
 `histogram_quantile(0.95, rate(judo_http_request_duration_seconds_bucket[5m]))` for p95 latency.
 
-Note: the compose file scrapes `host.docker.internal:8000`, so run the backend on the
-host (not in Docker), e.g. on match day on the 10-year-old laptop:
-`.venv/bin/python -m uvicorn main:app --host 0.0.0.0 --port 8000`.
-
 ## Future ideas (not built yet)
 
 - Floor-plan view of the mats with the player's own mat highlighted
