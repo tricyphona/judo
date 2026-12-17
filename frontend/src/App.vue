@@ -9,6 +9,7 @@ const nameInput = ref('')
 const myMatches = ref([])
 const error = ref('')
 const loading = ref(false)
+const hidePassed = ref(false)
 async function backgroundRefresh() {
   await refreshMyMatches()
 }
@@ -100,6 +101,10 @@ const nextMatch = computed(
   () => myMatches.value.find((m) => !isPassed(m)) || null,
 )
 
+const visibleMyMatches = computed(() =>
+  hidePassed.value ? myMatches.value.filter((m) => !isPassed(m)) : myMatches.value,
+)
+
 </script>
 
 <template>
@@ -139,10 +144,13 @@ const nextMatch = computed(
       </div>
 
       <div v-if="myMatches.length" class="card">
+        <button class="mini-toggle" @click="hidePassed = !hidePassed">
+          {{ hidePassed ? 'Toon gespeelde wedstrijden' : 'Verberg gespeelde wedstrijden' }}
+        </button>
         <h2>Your matches</h2>
         <ul class="match-list">
           <li
-            v-for="m in myMatches"
+            v-for="m in visibleMyMatches"
             :key="m.id"
             :class="{ passed: isPassed(m), next: m === nextMatch }"
           >
