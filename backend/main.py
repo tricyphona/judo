@@ -63,7 +63,7 @@ app.add_middleware(
 class Match(BaseModel):
     id: int
     mat: int
-    start_time: str  # "HH:MM"
+    start_time: datetime
     player1: str
     player2: str
 
@@ -96,11 +96,11 @@ def _seed() -> None:
     now = datetime.now()
     end_of_day = now.replace(hour=23, minute=59, second=0, microsecond=0)
 
-    def at(offset: int) -> str:
+    def at(offset: int) -> datetime:
         # Clamp to 23:59 so times never wrap past midnight and stay sortable.
         t = min(now + timedelta(minutes=offset), end_of_day)
-        return t.strftime("%H:%M")
-
+        return t
+    
     matches = [
         Match(
             id=i + 1,
@@ -132,22 +132,22 @@ def _find_player(name: str) -> Optional[str]:
     return None
 
 
-def _player_matches(player: str) -> list[Match]:
+def _player_matches(player: str) -> list[tuple[int, datetime]]:
     return sorted(
-        (m for m in matches if player in (m.player1, m.player2)),
-        key=lambda m: m.start_time,
+        ((m.mat, m.start_time) for m in matches if player in (m.player1, m.player2)),
+        key=lambda x: x[1],
     )
 
 
-def _parse_time(value) -> str:
+def _parse_time(value) -> datetime:
     if isinstance(value, time):
-        return value.strftime("%H:%M")
+        return datetime.combine(datetime.today(), value)
     if isinstance(value, datetime):
-        return value.strftime("%H:%M")
+        return value
     text = str(value).strip()
     for fmt in ("%H:%M", "%H:%M:%S"):
         try:
-            return datetime.strptime(text, fmt).strftime("%H:%M")
+            return datetime.strptime(text, fmt)
         except ValueError:
             continue
     raise ValueError(f"cannot parse time: {value!r}")
