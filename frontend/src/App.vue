@@ -100,10 +100,6 @@ const nextMatch = computed(
   () => myMatches.value.find((m) => !isPassed(m)) || null,
 )
 
-function opponentOf(m) {
-  if (!player.value) return ''
-  return m.player1 === player.value ? m.player2 : m.player1
-}
 </script>
 
 <template>
@@ -136,7 +132,6 @@ function opponentOf(m) {
         <template v-if="nextMatch">
           <p class="big">You are expected at <strong>mat {{ nextMatch.mat }}</strong></p>
           <p class="time">at <strong>{{ fmtTime(nextMatch) }}</strong></p>
-          <p class="vs">against {{ opponentOf(nextMatch) }}</p>
         </template>
         <p v-else-if="myMatches.length">All your matches have passed. Good job today!</p>
         <p v-else-if="!error">No matches scheduled for you yet.</p>
@@ -153,7 +148,6 @@ function opponentOf(m) {
           >
             <span class="mat">Mat {{ m.mat }}</span>
             <span class="when">{{ fmtTime(m) }}</span>
-            <span class="opp">vs {{ opponentOf(m) }}</span>
           </li>
         </ul>
       </div>

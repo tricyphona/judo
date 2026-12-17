@@ -132,9 +132,15 @@ def _find_player(name: str) -> Optional[str]:
     return None
 
 
-def _player_matches(player: str) -> list[Match]:
+class PlayerMatch(BaseModel):
+    mat: int
+    start_time: datetime
+
+
+def _player_matches(player: str) -> list[PlayerMatch]:
     return sorted(
-        (m for m in matches if player in (m.player1, m.player2)),
+        (PlayerMatch(mat=m.mat, start_time=m.start_time)
+         for m in matches if player in (m.player1, m.player2)),
         key=lambda m: m.start_time,
     )
 
@@ -169,7 +175,7 @@ class LoginRequest(BaseModel):
 
 class LoginResponse(BaseModel):
     player: str
-    matches: list[Match]
+    matches: list[PlayerMatch]
 
 
 @app.get("/api/health")
