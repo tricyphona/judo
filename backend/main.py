@@ -17,10 +17,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from openpyxl import load_workbook
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from pydantic import BaseModel
+import os
 
 app = FastAPI(title="Judo Tournament Mats")
 
 # ------------------------------------------------------------- prometheus
+
+PROM_TOKEN = os.getenv("PROMETHEUS_TOKEN", "")
 
 REQUEST_COUNT = Counter(
     "judo_http_requests_total", "Total HTTP requests", ["method", "path", "status"]
@@ -47,7 +50,9 @@ async def metrics_middleware(request: Request, call_next):
 
 
 @app.get("/metrics")
-def metrics():
+def metrics(request: Request):
+    if PROM_TOKEN and request.headers.get("x-prometheus-token") != PROM_TOKEN: 
+        raise HTTPException(status_code=403, detail="Forbidden")
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 app.add_middleware(
