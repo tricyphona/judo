@@ -14,26 +14,19 @@ r = client.get("/api/health")
 assert r.status_code == 200 and r.json()["matches"] == 20, r.text
 print("health:", r.json())
 
-r = client.get("/api/players")
-players = r.json()
-assert r.status_code == 200 and len(players) == 8 and "Anna de Vries" in players, r.text
-print("players:", players)
-
-r = client.get("/api/matches")
-all_matches = r.json()
-assert r.status_code == 200 and len(all_matches) == 20, r.text
+r = client.post("/api/login", json={"name": "anna de vries"})
+assert r.status_code == 200, r.text
+seed_login = r.json()
+assert len(seed_login["matches"]) == 5, seed_login
 
 def to_min(t):
-    h, m = t.split(":")
-    return int(h) * 60 + int(m)
+    dt = datetime.fromisoformat(t)
+    return dt.hour * 60 + dt.minute
 
 now_min = datetime.now().hour * 60 + datetime.now().minute
-times = [to_min(m["start_time"]) for m in all_matches]
+times = [to_min(m["start_time"]) for m in seed_login["matches"]]
 assert min(times) < now_min < max(times), "seed should span past and future times"
-from collections import Counter
-counts = Counter(p for m in all_matches for p in (m["player1"], m["player2"]))
-assert set(counts.values()) == {5}, counts
-print("matches:", len(all_matches), "| each player has 5 | spans past/future ok")
+print("seed login ok: 5 matches, spans past/future")
 
 # login: case-insensitive name match, 5 matches sorted by time
 r = client.post("/api/login", json={"name": "anna de vries"})
@@ -41,6 +34,8 @@ assert r.status_code == 200, r.text
 data = r.json()
 assert data["player"] == "Anna de Vries", data
 assert len(data["matches"]) == 5, data
+# privacy: login response bevat alleen mat + start_time, geen namen van anderen
+assert all(set(m.keys()) == {"mat", "start_time"} for m in data["matches"]), data
 starts = [m["start_time"] for m in data["matches"]]
 assert starts == sorted(starts), starts
 print("login ok:", data["player"], [(m["mat"], m["start_time"]) for m in data["matches"]])
@@ -66,7 +61,7 @@ print("upload ok:", r.json())
 r = client.post("/api/login", json={"name": "kees de boer"})
 assert r.status_code == 200, r.text
 data = r.json()
-assert data["matches"][0]["mat"] == 2 and data["matches"][0]["start_time"] == "10:30", data
+assert data["matches"][0]["mat"] == 2 and data["matches"][0]["start_time"].endswith("T10:30:00"), data
 print("post-upload login ok:", data["player"], data["matches"])
 
 # bad upload -> 400

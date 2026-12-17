@@ -142,9 +142,7 @@ like `09:00` or `09:00:00` are accepted.
 | Method | Path | Description |
 |---|---|---|
 | GET | `/api/health` | service status |
-| GET | `/api/matches` | all matches (public) |
-| GET | `/api/players` | all player names |
-| POST | `/api/login` | body `{"name": "..."}` → player + their matches (404 if unknown, case-insensitive) |
+| POST | `/api/login` | body `{"name": "..."}` → player + eigen wedstrijden (alleen mat + tijd; 404 bij onbekende naam, case-insensitive) |
 | POST | `/api/admin/upload` | upload `.xlsx` schedule |
 | POST | `/api/admin/seed` | restore demo data |
 
