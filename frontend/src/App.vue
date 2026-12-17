@@ -9,7 +9,7 @@ const nameInput = ref('')
 const myMatches = ref([])
 const error = ref('')
 const loading = ref(false)
-const hidePassed = ref(false)
+const hidePassed = ref(localStorage.getItem('judo_hide_passed') === '1')
 async function backgroundRefresh() {
   await refreshMyMatches()
 }
@@ -69,6 +69,11 @@ async function loadSchedule(name) {
 
 function login() {
   if (nameInput.value.trim()) loadSchedule(nameInput.value.trim())
+}
+
+function toggleHidePassed() {
+  hidePassed.value = !hidePassed.value
+  localStorage.setItem('judo_hide_passed', hidePassed.value ? '1' : '0')
 }
 
 function logout() {
@@ -146,7 +151,7 @@ const visibleMyMatches = computed(() =>
       </div>
 
       <div v-if="myMatches.length" class="card">
-        <button class="mini-toggle" @click="hidePassed = !hidePassed">
+        <button class="mini-toggle" @click="toggleHidePassed">
           {{ hidePassed ? 'Toon gespeelde wedstrijden' : 'Verberg gespeelde wedstrijden' }}
         </button>
         <h2>Your matches</h2>
