@@ -95,7 +95,9 @@ function fmtTime(m) {
 
 const nowMinutes = computed(() => now.value.getHours() * 60 + now.value.getMinutes())
 
-const isPassed = (m) => matchMinutes(m) < nowMinutes.value
+// 2 minuten buffer: een wedstrijd telt pas als 'gespeeld' ná starttijd + 2 min
+const MATCH_BUFFER_MIN = 2
+const isPassed = (m) => matchMinutes(m) < nowMinutes.value - MATCH_BUFFER_MIN
 
 const nextMatch = computed(
   () => myMatches.value.find((m) => !isPassed(m)) || null,
