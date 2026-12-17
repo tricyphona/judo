@@ -177,18 +177,6 @@ def health():
     return {"status": "ok", "matches": len(matches)}
 
 
-@app.get("/api/matches", response_model=list[Match])
-def get_matches():
-    """Public: every match on every mat (names are visible to everyone)."""
-    return sorted(matches, key=lambda m: (m.mat, m.start_time))
-
-
-@app.get("/api/players", response_model=list[str])
-def get_players():
-    names = {p for m in matches for p in (m.player1, m.player2)}
-    return sorted(names)
-
-
 @app.post("/api/login", response_model=LoginResponse)
 def login(req: LoginRequest):
     player = _find_player(req.name)
