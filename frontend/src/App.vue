@@ -6,42 +6,10 @@ const now = ref(new Date())
 let clockTimer = null
 let pollTimer = null
 const nameInput = ref('')
-const knownPlayers = ref([])
 const myMatches = ref([])
-const allMatches = ref([])
 const error = ref('')
 const loading = ref(false)
-const showAll = ref(true)
-const sortBy = ref('mat')
-const sortDir = ref(1)
-const matFilter = ref(0)
-const showControls = ref(false)
-
-const activeConfigLabel = computed(() => {
-  const parts = []
-  if (sortBy.value !== 'mat' || sortDir.value !== 1) {
-    parts.push(`${sortBy.value === 'mat' ? 'Mat' : 'Time'} ${sortDir.value === 1 ? '↑' : '↓'}`)
-  }
-  if (matFilter.value) parts.push(`Mat ${matFilter.value}`)
-  return parts.join(' · ')
-})
-
-async function loadPublicData({ silent = false } = {}) {
-  try {
-    const [p, m] = await Promise.all([
-      fetch('/api/players').then((r) => r.json()),
-      fetch('/api/matches').then((r) => r.json()),
-    ])
-    knownPlayers.value = p
-    allMatches.value = m
-    error.value = ''
-  } catch {
-    if (!silent) error.value = 'Could not load the schedule. Please try again in a minute.'
-  }
-}
-
 async function backgroundRefresh() {
-  await loadPublicData({ silent: true })
   await refreshMyMatches()
 }
 
@@ -70,7 +38,6 @@ onMounted(async () => {
   clockTimer = setInterval(() => { now.value = new Date() }, 60_000)
   pollTimer = setInterval(backgroundRefresh, 30_000)
   window.addEventListener('focus', onFocus)
-  await loadPublicData()
   if (player.value) await loadSchedule(player.value)
 })
 
@@ -92,7 +59,6 @@ async function loadSchedule(name) {
     player.value = data.player
     myMatches.value = data.matches
     localStorage.setItem('judo_player', data.player)
-    await loadPublicData()
   } catch {
     error.value = 'Something went wrong. Please try again in a minute.'
   } finally {
@@ -118,8 +84,12 @@ onBeforeUnmount(() => {
 })
 
 function matchMinutes(m) {
-  const [h, min] = m.start_time.split(':').map(Number)
-  return h * 60 + min
+  const d = new Date(m.start_time)
+  return d.getHours() * 60 + d.getMinutes()
+}
+
+function fmtTime(m) {
+  return m.start_time.slice(11, 16)
 }
 
 const nowMinutes = computed(() => now.value.getHours() * 60 + now.value.getMinutes())
@@ -129,35 +99,6 @@ const isPassed = (m) => matchMinutes(m) < nowMinutes.value
 const nextMatch = computed(
   () => myMatches.value.find((m) => !isPassed(m)) || null,
 )
-
-const mats = computed(() =>
-  [...new Set(allMatches.value.map((m) => m.mat))].sort((a, b) => a - b),
-)
-
-const visibleMatches = computed(() => {
-  let list = allMatches.value
-  if (matFilter.value) list = list.filter((m) => m.mat === matFilter.value)
-  const key =
-    sortBy.value === 'mat'
-      ? (m) => [m.mat, matchMinutes(m)]
-      : (m) => [matchMinutes(m), m.mat]
-  return [...list].sort((a, b) => {
-    const ka = key(a)
-    const kb = key(b)
-    for (let i = 0; i < ka.length; i++) {
-      if (ka[i] !== kb[i]) return (ka[i] - kb[i]) * sortDir.value
-    }
-    return 0
-  })
-})
-
-function toggleSort(key) {
-  if (sortBy.value === key) sortDir.value *= -1
-  else {
-    sortBy.value = key
-    sortDir.value = 1
-  }
-}
 
 function opponentOf(m) {
   if (!player.value) return ''
@@ -178,13 +119,9 @@ function opponentOf(m) {
       <input
         id="name"
         v-model="nameInput"
-        list="players"
         placeholder="e.g. Anna de Vries"
         @keyup.enter="login"
       />
-      <datalist id="players">
-        <option v-for="p in knownPlayers" :key="p" :value="p" />
-      </datalist>
       <button :disabled="loading || !nameInput.trim()" @click="login">
         {{ loading ? 'Looking you up…' : 'Find my matches' }}
       </button>
@@ -198,7 +135,7 @@ function opponentOf(m) {
         <p class="hi">Hi {{ player }},</p>
         <template v-if="nextMatch">
           <p class="big">You are expected at <strong>mat {{ nextMatch.mat }}</strong></p>
-          <p class="time">at <strong>{{ nextMatch.start_time }}</strong></p>
+          <p class="time">at <strong>{{ fmtTime(nextMatch) }}</strong></p>
           <p class="vs">against {{ opponentOf(nextMatch) }}</p>
         </template>
         <p v-else-if="myMatches.length">All your matches have passed. Good job today!</p>
@@ -215,61 +152,12 @@ function opponentOf(m) {
             :class="{ passed: isPassed(m), next: m === nextMatch }"
           >
             <span class="mat">Mat {{ m.mat }}</span>
-            <span class="when">{{ m.start_time }}</span>
+            <span class="when">{{ fmtTime(m) }}</span>
             <span class="opp">vs {{ opponentOf(m) }}</span>
           </li>
         </ul>
       </div>
 
-      <div class="card">
-        <button class="fold-toggle" @click="showAll = !showAll">
-          <h2>All matches</h2>
-          <span class="caret">{{ showAll ? '−' : '+' }}</span>
-        </button>
-        <button v-show="showAll" class="mini-toggle" @click="showControls = !showControls">
-          Sort &amp; filter {{ showControls ? '−' : '+' }}
-          <span v-if="activeConfigLabel" class="config-summary">{{ activeConfigLabel }}</span>
-        </button>
-        <div v-show="showAll && showControls" class="controls">
-          <div class="btn-row">
-            <button
-              class="chip"
-              :class="{ active: sortBy === 'mat' }"
-              @click="toggleSort('mat')"
-            >
-              Mat{{ sortBy === 'mat' ? (sortDir === 1 ? ' ↑' : ' ↓') : '' }}
-            </button>
-            <button
-              class="chip"
-              :class="{ active: sortBy === 'time' }"
-              @click="toggleSort('time')"
-            >
-              Time{{ sortBy === 'time' ? (sortDir === 1 ? ' ↑' : ' ↓') : '' }}
-            </button>
-          </div>
-          <div class="btn-row">
-            <button class="chip" :class="{ active: matFilter === 0 }" @click="matFilter = 0">
-              All mats
-            </button>
-            <button
-              v-for="mat in mats"
-              :key="mat"
-              class="chip"
-              :class="{ active: matFilter === mat }"
-              @click="matFilter = mat"
-            >
-              Mat {{ mat }}
-            </button>
-          </div>
-        </div>
-        <ul v-show="showAll" class="match-list">
-          <li v-for="m in visibleMatches" :key="m.id" :class="{ passed: isPassed(m) }">
-            <span class="mat">Mat {{ m.mat }}</span>
-            <span class="when">{{ m.start_time }}</span>
-            <span class="opp">{{ m.player1 }} vs {{ m.player2 }}</span>
-          </li>
-        </ul>
-      </div>
     </section>
   </main>
 </template>

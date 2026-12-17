@@ -132,10 +132,10 @@ def _find_player(name: str) -> Optional[str]:
     return None
 
 
-def _player_matches(player: str) -> list[tuple[int, datetime]]:
+def _player_matches(player: str) -> list[Match]:
     return sorted(
-        ((m.mat, m.start_time) for m in matches if player in (m.player1, m.player2)),
-        key=lambda x: x[1],
+        (m for m in matches if player in (m.player1, m.player2)),
+        key=lambda m: m.start_time,
     )
 
 
