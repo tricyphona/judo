@@ -101,9 +101,13 @@ const activeConfigLabel = computed(() => {
 
 const visiblePlayers = computed(() => {
   let list = players.value
-  if (matFilter.value) list = list.filter((p) => p.mat === matFilter.value)
   const q = search.value.trim().toLowerCase()
-  if (q) list = list.filter((p) => p.name.toLowerCase().includes(q))
+  if (q) {
+    // Search takes priority over the mat filter: matches are always displayed.
+    list = list.filter((p) => p.name.toLowerCase().includes(q))
+  } else if (matFilter.value) {
+    list = list.filter((p) => p.mat === matFilter.value)
+  }
   const key =
     sortBy.value === 'mat'
       ? (p) => [p.mat, matchMinutes(p)]
