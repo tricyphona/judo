@@ -1,13 +1,192 @@
 <script setup>
-// Manager part (/manager): team managers log in to view their players.
-// Not implemented yet — placeholder so the route and structure exist.
+// Manager part (/manager): team managers log in and see an overview of their
+// own club's players — time, mat, name — with sort, mat filter and search.
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { getManagerPlayers, managerLogin } from '../api'
 import { navigate } from '../router'
+import { MATCH_BUFFER_MIN, fmtTime, matchMinutes } from '../time'
+
+const token = ref(sessionStorage.getItem('judo_manager_token') || '')
+const username = ref('')
+const password = ref('')
+const error = ref('')
+const busy = ref(false)
+
+const club = ref('')
+const players = ref([])
+const now = ref(new Date())
+let clockTimer = null
+let pollTimer = null
+
+const sortBy = ref('time')
+const sortDir = ref(1)
+const matFilter = ref(0)
+const search = ref('')
+const showControls = ref(false)
+
+async function login() {
+  busy.value = true
+  error.value = ''
+  try {
+    const { status, data } = await managerLogin(username.value, password.value)
+    if (status === 401) {
+      error.value = 'Wrong username or password.'
+      return
+    }
+    if (status !== 200) throw new Error('login failed')
+    token.value = data.token
+    sessionStorage.setItem('judo_manager_token', data.token)
+    username.value = password.value = ''
+    await loadPlayers()
+  } catch {
+    error.value = 'Something went wrong. Please try again in a minute.'
+  } finally {
+    busy.value = false
+  }
+}
+
+function logout() {
+  token.value = ''
+  sessionStorage.removeItem('judo_manager_token')
+  players.value = []
+  club.value = ''
+}
+
+async function loadPlayers() {
+  if (!token.value) return
+  try {
+    const { status, data } = await getManagerPlayers(token.value)
+    if (status === 401) {
+      logout()
+      error.value = 'Session expired. Please log in again.'
+      return
+    }
+    if (status === 200) {
+      club.value = data.club
+      players.value = data.players
+    }
+  } catch {
+    // silent: next poll or reload will pick it up
+  }
+}
+
+onMounted(() => {
+  clockTimer = setInterval(() => { now.value = new Date() }, 60_000)
+  pollTimer = setInterval(loadPlayers, 30_000)
+  window.addEventListener('focus', loadPlayers)
+  if (token.value) loadPlayers()
+})
+
+onBeforeUnmount(() => {
+  clearInterval(clockTimer)
+  clearInterval(pollTimer)
+  window.removeEventListener('focus', loadPlayers)
+})
+
+const mats = computed(() =>
+  [...new Set(players.value.map((p) => p.mat))].sort((a, b) => a - b),
+)
+
+const nowMinutes = computed(() => now.value.getHours() * 60 + now.value.getMinutes())
+const isPassed = (p) => matchMinutes(p) < nowMinutes.value - MATCH_BUFFER_MIN
+
+const activeConfigLabel = computed(() => {
+  const parts = []
+  if (sortBy.value !== 'time' || sortDir.value !== 1) {
+    parts.push(`${sortBy.value === 'mat' ? 'Mat' : 'Time'} ${sortDir.value === 1 ? '↑' : '↓'}`)
+  }
+  if (matFilter.value) parts.push(`Mat ${matFilter.value}`)
+  if (search.value.trim()) parts.push(`"${search.value.trim()}"`)
+  return parts.join(' · ')
+})
+
+const visiblePlayers = computed(() => {
+  let list = players.value
+  if (matFilter.value) list = list.filter((p) => p.mat === matFilter.value)
+  const q = search.value.trim().toLowerCase()
+  if (q) list = list.filter((p) => p.name.toLowerCase().includes(q))
+  const key =
+    sortBy.value === 'mat'
+      ? (p) => [p.mat, matchMinutes(p)]
+      : (p) => [matchMinutes(p), p.mat]
+  return [...list].sort((a, b) => {
+    const ka = key(a)
+    const kb = key(b)
+    for (let i = 0; i < ka.length; i++) {
+      if (ka[i] !== kb[i]) return (ka[i] - kb[i]) * sortDir.value
+    }
+    return 0
+  })
+})
+
+function toggleSort(key) {
+  if (sortBy.value === key) sortDir.value *= -1
+  else {
+    sortBy.value = key
+    sortDir.value = 1
+  }
+}
 </script>
 
 <template>
-  <section class="card">
-    <h2>Team manager</h2>
-    <p class="sub">Team manager login is coming soon. Judoka can use the player page.</p>
+  <!-- Manager login -->
+  <section v-if="!token" class="card">
+    <h2>Team manager login</h2>
+    <label for="mgruser">Username</label>
+    <input id="mgruser" v-model="username" @keyup.enter="login" />
+    <label for="mgrpw">Password</label>
+    <input id="mgrpw" v-model="password" type="password" @keyup.enter="login" />
+    <button :disabled="busy || !username || !password" @click="login">
+      {{ busy ? 'Logging in…' : 'Log in' }}
+    </button>
+    <p v-if="error" class="error">{{ error }}</p>
     <button class="mini-toggle" @click="navigate('/')">Back to player page</button>
+  </section>
+
+  <!-- Club overview -->
+  <section v-else>
+    <p v-if="error" class="error banner">{{ error }}</p>
+    <div class="card">
+      <h2>{{ club || 'Your players' }}</h2>
+      <button class="mini-toggle" @click="showControls = !showControls">
+        Sort &amp; filter {{ showControls ? '−' : '+' }}
+        <span v-if="activeConfigLabel" class="config-summary">{{ activeConfigLabel }}</span>
+      </button>
+      <div v-show="showControls" class="controls">
+        <div class="btn-row">
+          <button class="chip" :class="{ active: sortBy === 'mat' }" @click="toggleSort('mat')">
+            Mat{{ sortBy === 'mat' ? (sortDir === 1 ? ' ↑' : ' ↓') : '' }}
+          </button>
+          <button class="chip" :class="{ active: sortBy === 'time' }" @click="toggleSort('time')">
+            Time{{ sortBy === 'time' ? (sortDir === 1 ? ' ↑' : ' ↓') : '' }}
+          </button>
+        </div>
+        <div class="btn-row">
+          <button class="chip" :class="{ active: matFilter === 0 }" @click="matFilter = 0">
+            All mats
+          </button>
+          <button
+            v-for="mat in mats"
+            :key="mat"
+            class="chip"
+            :class="{ active: matFilter === mat }"
+            @click="matFilter = mat"
+          >
+            Mat {{ mat }}
+          </button>
+        </div>
+        <input v-model="search" placeholder="Search player…" />
+      </div>
+      <ul class="match-list">
+        <li v-for="p in visiblePlayers" :key="p.name" :class="{ passed: isPassed(p) }">
+          <span class="mat">Mat {{ p.mat }}</span>
+          <span class="when">{{ fmtTime(p) }}</span>
+          <span class="opp">{{ p.name }}<span v-if="p.poule" class="poule"> · {{ p.poule }}</span></span>
+        </li>
+      </ul>
+      <p v-if="!visiblePlayers.length" class="sub">No players found.</p>
+      <button class="ghost" @click="logout">Log out</button>
+      <button class="mini-toggle" @click="navigate('/')">Back to player page</button>
+    </div>
   </section>
 </template>

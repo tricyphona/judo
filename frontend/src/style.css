@@ -55,6 +55,17 @@ input:focus {
   border-color: transparent;
 }
 
+select {
+  width: 100%;
+  padding: 0.7rem 0.9rem;
+  font-size: 1rem;
+  border-radius: 8px;
+  border: 1px solid #475569;
+  background: #0f172a;
+  color: #e2e8f0;
+  margin-bottom: 0.9rem;
+}
+
 button {
   width: 100%;
   padding: 0.75rem;
@@ -166,6 +177,11 @@ h2 {
 .opp {
   margin-left: auto;
   text-align: right;
+}
+
+.poule {
+  color: #94a3b8;
+  font-size: 0.85em;
 }
 
 .match-list li.passed {

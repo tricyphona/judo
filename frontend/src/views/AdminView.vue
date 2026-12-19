@@ -154,6 +154,7 @@ async function upload() {
       </button>
       <p v-if="pwMsg" class="ok">{{ pwMsg }}</p>
       <p v-if="pwError" class="error">{{ pwError }}</p>
+      <button class="mini-toggle" @click="navigate('/admin/users')">Manage users</button>
     </template>
     <p v-if="adminError" class="error">{{ adminError }}</p>
     <button class="mini-toggle" @click="navigate('/')">Back to player page</button>

@@ -69,6 +69,11 @@ token = r.json()["token"]
 AUTH = {"Authorization": f"Bearer {token}"}
 print("admin login ok")
 
+# staff username login is case-insensitive
+r = client.post("/api/admin/login", json={"username": "ADMIN", "password": "testpw"})
+assert r.status_code == 200, r.text
+print("case-insensitive username login ok")
+
 # tampered token -> 401
 r = client.post("/api/admin/seed", headers={"Authorization": f"Bearer {token[:-2]}xx"})
 assert r.status_code == 401, r.text
@@ -181,6 +186,49 @@ assert r.status_code == 200, r.text
 token = r.json()["token"]
 AUTH = {"Authorization": f"Bearer {token}"}
 print("login with new password ok")
+
+# user management: admin only, validation, duplicates, listing
+r = client.get("/api/admin/users")
+assert r.status_code == 401, r.text
+r = client.post("/api/admin/users", headers=AUTH, json={
+    "username": "mgr1", "role": "manager", "password": "managerpw123", "club": "AV Helvetica"})
+assert r.status_code == 200, r.text
+r = client.post("/api/admin/users", headers=AUTH, json={
+    "username": "mgr1", "role": "manager", "password": "managerpw123"})
+assert r.status_code == 409, r.text  # duplicate username
+r = client.post("/api/admin/users", headers=AUTH, json={
+    "username": "mgr2", "role": "manager", "password": "short"})
+assert r.status_code == 422, r.text  # too short
+r = client.post("/api/admin/users", headers=AUTH, json={
+    "username": "mgr2", "role": "superuser", "password": "managerpw123"})
+assert r.status_code == 422, r.text  # invalid role
+r = client.get("/api/admin/users", headers=AUTH)
+users = r.json()["users"]
+assert any(u["username"] == "mgr1" and u["role"] == "manager" and u["club"] == "AV Helvetica" for u in users), users
+assert all("password_hash" not in u for u in users), users  # no hashes leaked
+print("user management ok")
+
+# the new manager can log in, but gets 403 on admin endpoints
+r = client.post("/api/admin/login", json={"username": "mgr1", "password": "managerpw123"})
+assert r.status_code == 200, r.text
+mgr_auth = {"Authorization": f"Bearer {r.json()['token']}"}
+r = client.post("/api/admin/seed", headers=mgr_auth)
+assert r.status_code == 403, r.text
+print("manager login ok, admin endpoints -> 403")
+
+# manager players endpoint: own club only
+r = client.get("/api/manager/players")
+assert r.status_code == 401, r.text
+r = client.get("/api/manager/players", headers=AUTH)  # admin token, wrong role
+assert r.status_code == 403, r.text
+r = client.get("/api/manager/players", headers=mgr_auth)
+assert r.status_code == 200, r.text
+data = r.json()
+assert data["club"] == "AV Helvetica", data
+# current store is the xls upload: only Mies Til belongs to AV Helvetica
+assert [p["name"] for p in data["players"]] == ["Mies Til"], data
+assert set(data["players"][0].keys()) == {"name", "start_time", "mat", "poule"}, data
+print("manager players ok:", data["club"], [p["name"] for p in data["players"]])
 
 # rate limiting: 5 failed logins allowed, the 6th within 5 min -> 429
 for i in range(5):

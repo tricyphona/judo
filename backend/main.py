@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import re
 import secrets
+import sqlite3
 from datetime import datetime, time, timedelta, timezone
 from time import perf_counter
 from typing import Optional
@@ -21,7 +22,7 @@ import jwt
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from pydantic import BaseModel
 
-from db import get_user, init_db, update_password, verify_user
+from db import create_user, get_user, init_db, list_users, update_password, verify_user
 import os
 
 app = FastAPI(title="Judo Tournament Mats")
@@ -87,7 +88,7 @@ LOGIN_WINDOW_SEC = 300
 login_failures: dict[str, list[float]] = {}
 
 
-class AdminLoginRequest(BaseModel):
+class LoginRequest(BaseModel):
     username: str
     password: str
 
@@ -95,6 +96,13 @@ class AdminLoginRequest(BaseModel):
 class PasswordChangeRequest(BaseModel):
     current_password: str
     new_password: str
+
+
+class CreateUserRequest(BaseModel):
+    username: str
+    role: str
+    password: str
+    club: str = ""
 
 
 def _decode_token(request: Request) -> dict:
@@ -114,6 +122,14 @@ def require_admin(request: Request) -> dict:
     return payload
 
 
+def require_manager(request: Request) -> dict:
+    """Dependency: valid JWT with the manager role. Returns the token payload."""
+    payload = _decode_token(request)
+    if payload.get("role") != "manager":
+        raise HTTPException(status_code=403, detail="Manager role required")
+    return payload
+
+
 def _issue_token(user) -> str:
     now_dt = datetime.now(timezone.utc)
     return jwt.encode(
@@ -124,7 +140,7 @@ def _issue_token(user) -> str:
 
 
 @app.post("/api/admin/login")
-def admin_login(req: AdminLoginRequest, request: Request):
+def admin_login(req: LoginRequest, request: Request):
     ip = request.client.host if request.client else "unknown"
     now = perf_counter()
     failures = [t for t in login_failures.get(ip, []) if now - t < LOGIN_WINDOW_SEC]
@@ -138,6 +154,28 @@ def admin_login(req: AdminLoginRequest, request: Request):
     return {"token": _issue_token(user)}
 
 
+@app.post("/api/manager/login")
+def manager_login(req: LoginRequest, request: Request):
+    """Same credential check as admin login; the JWT carries the user's role."""
+    return admin_login(req, request)
+
+
+@app.get("/api/manager/players")
+def manager_players(payload: dict = Depends(require_manager)):
+    """Assignments of the manager's own club only (matched via users.club)."""
+    user = get_user(payload["sub"])
+    if user is None:
+        raise HTTPException(status_code=401, detail="Login required")
+    club = user["club"]
+    players = [
+        {"name": m.player1, "start_time": m.start_time, "mat": m.mat, "poule": m.poule}
+        for m in matches
+        if m.club == club
+    ]
+    players.sort(key=lambda p: (p["mat"], p["start_time"]))
+    return {"club": club, "players": players}
+
+
 @app.post("/api/admin/password")
 def change_password(req: PasswordChangeRequest, payload: dict = Depends(require_admin)):
     """Change the logged-in user's password. Requires the current password;
@@ -149,6 +187,29 @@ def change_password(req: PasswordChangeRequest, payload: dict = Depends(require_
         raise HTTPException(status_code=422, detail="New password must be at least 8 characters")
     update_password(payload["sub"], req.new_password)
     return {"status": "ok"}
+
+
+@app.get("/api/admin/users")
+def get_users(_: dict = Depends(require_admin)):
+    """List all users (no password hashes). Admin only."""
+    return {"users": list_users()}
+
+
+@app.post("/api/admin/users")
+def create_user_endpoint(req: CreateUserRequest, _: dict = Depends(require_admin)):
+    """Create a new admin or manager account. Admin only."""
+    username = req.username.strip()
+    if not username:
+        raise HTTPException(status_code=422, detail="Username is required")
+    if req.role not in ("admin", "manager"):
+        raise HTTPException(status_code=422, detail="Role must be 'admin' or 'manager'")
+    if len(req.password) < 8:
+        raise HTTPException(status_code=422, detail="Password must be at least 8 characters")
+    try:
+        create_user(username, req.role, req.password, req.club.strip())
+    except sqlite3.IntegrityError:
+        raise HTTPException(status_code=409, detail="Username already exists")
+    return {"status": "ok", "username": username}
 
 
 # ---------------------------------------------------------------- data store

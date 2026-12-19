@@ -23,8 +23,10 @@ def connect() -> sqlite3.Connection:
 def init_db() -> None:
     """Create the schema and bootstrap the first admin if none exists.
 
-    Bootstrap credentials come from ADMIN_USERNAME / ADMIN_PASSWORD
-    (dev defaults: admin / judo-admin) and are only used on an empty DB.
+    Bootstrapping only happens when ADMIN_PASSWORD is explicitly set in the
+    environment — there is no default password, so a fresh deployment never
+    silently gets a known-credential admin account. Without it, a warning is
+    printed and the operator creates the first user via create_user.py.
     """
     with connect() as conn:
         conn.execute(
@@ -40,11 +42,14 @@ def init_db() -> None:
         )
         row = conn.execute("SELECT COUNT(*) AS c FROM users WHERE role = 'admin'").fetchone()
         if row["c"] == 0:
-            create_user(
-                os.getenv("ADMIN_USERNAME", "admin"),
-                "admin",
-                os.getenv("ADMIN_PASSWORD", "judo-admin"),
-            )
+            password = os.getenv("ADMIN_PASSWORD")
+            if password:
+                create_user(os.getenv("ADMIN_USERNAME", "admin"), "admin", password)
+            else:
+                print(
+                    "WARNING: no admin user exists. Create one with: "
+                    ".venv/bin/python create_user.py <username> admin"
+                )
 
 
 def create_user(username: str, role: str, password: str, club: str = "") -> None:
@@ -58,8 +63,11 @@ def create_user(username: str, role: str, password: str, club: str = "") -> None
 
 
 def get_user(username: str) -> sqlite3.Row | None:
+    # COLLATE NOCASE: staff login usernames are case-insensitive.
     with connect() as conn:
-        return conn.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
+        return conn.execute(
+            "SELECT * FROM users WHERE username = ? COLLATE NOCASE", (username,)
+        ).fetchone()
 
 
 def verify_user(username: str, password: str) -> sqlite3.Row | None:
@@ -78,3 +86,12 @@ def update_password(username: str, new_password: str) -> None:
             "UPDATE users SET password_hash = ? WHERE username = ?",
             (password_hasher.hash(new_password), username),
         )
+
+
+def list_users() -> list[dict]:
+    """All users without their password hashes."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT username, role, club FROM users ORDER BY username"
+        ).fetchall()
+    return [dict(r) for r in rows]

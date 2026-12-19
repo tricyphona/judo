@@ -5,8 +5,10 @@ import { path, startRouter, stopRouter } from './router'
 import PlayerView from './views/PlayerView.vue'
 import AdminView from './views/AdminView.vue'
 import ManagerView from './views/ManagerView.vue'
+import UserAdminView from './views/UserAdminView.vue'
 
 const view = computed(() => {
+  if (path.value.startsWith('/admin/users')) return UserAdminView
   if (path.value.startsWith('/admin')) return AdminView
   if (path.value.startsWith('/manager')) return ManagerView
   return PlayerView

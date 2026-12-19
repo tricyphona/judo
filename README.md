@@ -147,9 +147,12 @@ start time, mat and class & poule.
 - Users live in **SQLite** (`backend/judo.db`, path via `JUDO_DB`, gitignored):
   `users(id, username, role, password_hash, club)`. The same DB can later hold
   match results. Passwords are **Argon2id hashes** (salt included), never plaintext.
-- On an empty DB the first admin is bootstrapped from `ADMIN_USERNAME` /
-  `ADMIN_PASSWORD` (dev defaults `admin` / `judo-admin` — change them!). Create
-  more users with `backend/create_user.py <username> [admin|manager] [password] [club]`.
+- On an empty DB the first admin is bootstrapped **only if `ADMIN_PASSWORD` is
+  explicitly set** (username via `ADMIN_USERNAME`, default `admin`) — there is
+  no default password, so a fresh deployment never gets a known-credential
+  account. Without it, the backend prints a warning and you create the first
+  user with `backend/create_user.py <username> <admin|manager> [password] [club]`
+  (the role is required — no default, so nothing is created by accident).
 - Sessions are **JWTs (HS256) with a 12 h expiry** carrying `sub` + `role`,
   signed with `JWT_SECRET`. Dev default: a random secret per boot; set a stable
   random `JWT_SECRET` in production. Admin endpoints require `role == "admin"`.
@@ -164,14 +167,27 @@ the player page stays at `/`. The token is kept in `sessionStorage` for the
 browser session. Team manager login (viewing their players) is planned but not
 implemented yet; judoka just use their name.
 
+**Manager page (`/manager`)**: managers log in with their own account (create
+them via `/admin/users` or `create_user.py`, with `club` set to the club name
+used in column B of the Excel). They see an overview of their own club's
+players — mat, start time, name, poule — with sort (mat/time), mat filter and
+name search, passed assignments greyed out. Data refreshes every 30 s and on
+tab focus.
+
 ## API
 
 | Method | Path | Description |
 |---|---|---|
 | GET | `/api/health` | service status |
 | POST | `/api/login` | body `{"name": "..."}` → player + eigen wedstrijden (alleen mat + tijd; 404 bij onbekende naam, case-insensitive) |
-| POST | `/api/admin/upload` | upload `.xlsx` schedule |
-| POST | `/api/admin/seed` | restore demo data |
+| POST | `/api/admin/upload` | upload `.xls`/`.xlsx` schedule (admin) |
+| POST | `/api/admin/seed` | restore demo data (admin) |
+| POST | `/api/admin/login` | `{username, password}` → JWT (admin or manager) |
+| POST | `/api/admin/password` | change own password (logged-in) |
+| GET | `/api/admin/users` | list users, no hashes (admin) |
+| POST | `/api/admin/users` | create admin/manager account (admin) — also via the `/admin/users` page |
+| POST | `/api/manager/login` | `{username, password}` → JWT (same check as admin login) |
+| GET | `/api/manager/players` | assignments of the manager's own club (manager) — powers the `/manager` page |
 
 ## Tests
 

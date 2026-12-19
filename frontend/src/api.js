@@ -38,3 +38,25 @@ export function changeAdminPassword(currentPassword, newPassword, token) {
     { Authorization: `Bearer ${token}` },
   )
 }
+
+async function getJson(url, token) {
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } })
+  const data = await res.json().catch(() => ({}))
+  return { status: res.status, data }
+}
+
+export function listUsers(token) {
+  return getJson('/api/admin/users', token)
+}
+
+export function createUser(user, token) {
+  return postJson('/api/admin/users', user, { Authorization: `Bearer ${token}` })
+}
+
+export function managerLogin(username, password) {
+  return postJson('/api/manager/login', { username, password })
+}
+
+export function getManagerPlayers(token) {
+  return getJson('/api/manager/players', token)
+}
