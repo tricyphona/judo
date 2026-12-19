@@ -186,6 +186,7 @@ tab focus.
 | POST | `/api/admin/password` | change own password (logged-in) |
 | GET | `/api/admin/users` | list users, no hashes (admin) |
 | POST | `/api/admin/users` | create admin/manager account (admin) — also via the `/admin/users` page |
+| POST | `/api/admin/users/delete` | delete accounts by username (admin; self-delete blocked) |
 | POST | `/api/manager/login` | `{username, password}` → JWT (same check as admin login) |
 | GET | `/api/manager/players` | assignments of the manager's own club (manager) — powers the `/manager` page |
 

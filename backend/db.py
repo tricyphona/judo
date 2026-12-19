@@ -95,3 +95,16 @@ def list_users() -> list[dict]:
             "SELECT username, role, club FROM users ORDER BY username"
         ).fetchall()
     return [dict(r) for r in rows]
+
+
+def delete_users(usernames: list[str]) -> int:
+    """Delete users by name (case-insensitive). Returns the number deleted."""
+    if not usernames:
+        return 0
+    placeholders = ",".join("?" for _ in usernames)
+    with connect() as conn:
+        cur = conn.execute(
+            f"DELETE FROM users WHERE username COLLATE NOCASE IN ({placeholders})",
+            usernames,
+        )
+        return cur.rowcount

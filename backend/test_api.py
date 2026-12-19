@@ -230,6 +230,19 @@ assert [p["name"] for p in data["players"]] == ["Mies Til"], data
 assert set(data["players"][0].keys()) == {"name", "start_time", "mat", "poule"}, data
 print("manager players ok:", data["club"], [p["name"] for p in data["players"]])
 
+# account deletion: admin only, no self-delete, deleted users' tokens die
+r = client.post("/api/admin/users/delete", json={"usernames": ["mgr1"]})
+assert r.status_code == 401, r.text
+r = client.post("/api/admin/users/delete", headers=AUTH, json={"usernames": ["admin"]})
+assert r.status_code == 400, r.text  # self-delete blocked
+r = client.post("/api/admin/users/delete", headers=AUTH, json={"usernames": ["mgr1"]})
+assert r.status_code == 200 and r.json()["deleted"] == 1, r.text
+r = client.get("/api/admin/users", headers=AUTH)
+assert all(u["username"] != "mgr1" for u in r.json()["users"]), r.text
+r = client.get("/api/manager/players", headers=mgr_auth)
+assert r.status_code == 401, r.text  # deleted user's token no longer works
+print("account deletion ok")
+
 # rate limiting: 5 failed logins allowed, the 6th within 5 min -> 429
 for i in range(5):
     r = client.post("/api/admin/login", json={"username": "admin", "password": "wrong"})

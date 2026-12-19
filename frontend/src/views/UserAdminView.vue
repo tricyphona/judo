@@ -2,7 +2,7 @@
 // User administration (/admin/users): create admin/manager accounts, list users.
 // Admin only — requires the admin token from /admin.
 import { onMounted, ref } from 'vue'
-import { createUser, listUsers } from '../api'
+import { createUser, deleteUsers, listUsers } from '../api'
 import { navigate } from '../router'
 
 const token = sessionStorage.getItem('judo_admin_token') || ''
@@ -14,6 +14,55 @@ const club = ref('')
 const error = ref('')
 const msg = ref('')
 const busy = ref(false)
+const deleteMode = ref(false)
+const selected = ref([])
+
+// Own username from the JWT payload, so we can disable its checkbox.
+const ownUsername = (() => {
+  try {
+    return JSON.parse(atob(token.split('.')[1])).sub || ''
+  } catch {
+    return ''
+  }
+})()
+
+function toggleSelect(name) {
+  selected.value = selected.value.includes(name)
+    ? selected.value.filter((n) => n !== name)
+    : [...selected.value, name]
+}
+
+function toggleDeleteMode() {
+  deleteMode.value = !deleteMode.value
+  selected.value = []
+}
+
+async function removeSelected() {
+  if (!selected.value.length) return
+  if (!confirm(`Delete ${selected.value.length} account(s)? This cannot be undone.`)) return
+  error.value = ''
+  msg.value = ''
+  busy.value = true
+  try {
+    const { status, data } = await deleteUsers(selected.value, token)
+    if (status === 401) {
+      navigate('/admin')
+      return
+    }
+    if (status !== 200) {
+      error.value = data.detail || 'Could not delete users.'
+      return
+    }
+    msg.value = `Deleted ${data.deleted} account(s).`
+    selected.value = []
+    deleteMode.value = false
+    await loadUsers()
+  } catch {
+    error.value = 'Something went wrong. Please try again in a minute.'
+  } finally {
+    busy.value = false
+  }
+}
 
 async function loadUsers() {
   if (!token) return
@@ -86,13 +135,33 @@ onMounted(loadUsers)
       <p v-if="error" class="error">{{ error }}</p>
 
       <h2 class="pw-heading">Existing users</h2>
+      <button class="mini-toggle" @click="toggleDeleteMode">
+        {{ deleteMode ? 'Cancel delete' : 'Delete users…' }}
+      </button>
       <ul class="match-list">
         <li v-for="u in users" :key="u.username">
+          <input
+            v-if="deleteMode"
+            type="checkbox"
+            class="user-check"
+            :checked="selected.includes(u.username)"
+            :disabled="u.username.toLowerCase() === ownUsername.toLowerCase()"
+            :title="u.username.toLowerCase() === ownUsername.toLowerCase() ? 'You cannot delete your own account' : ''"
+            @change="toggleSelect(u.username)"
+          />
           <span class="mat">{{ u.username }}</span>
           <span class="when">{{ u.role }}</span>
           <span class="opp">{{ u.club }}</span>
         </li>
       </ul>
+      <button
+        v-if="deleteMode"
+        class="btn-danger"
+        :disabled="busy || !selected.length"
+        @click="removeSelected"
+      >
+        Delete selected ({{ selected.length }})
+      </button>
       <button class="mini-toggle" @click="navigate('/admin')">Back to admin</button>
     </template>
   </section>

@@ -22,7 +22,7 @@ import jwt
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from pydantic import BaseModel
 
-from db import create_user, get_user, init_db, list_users, update_password, verify_user
+from db import create_user, delete_users, get_user, init_db, list_users, update_password, verify_user
 import os
 
 app = FastAPI(title="Judo Tournament Mats")
@@ -105,6 +105,10 @@ class CreateUserRequest(BaseModel):
     club: str = ""
 
 
+class DeleteUsersRequest(BaseModel):
+    usernames: list[str]
+
+
 def _decode_token(request: Request) -> dict:
     auth = request.headers.get("authorization", "")
     token = auth.removeprefix("Bearer ").strip()
@@ -119,6 +123,9 @@ def require_admin(request: Request) -> dict:
     payload = _decode_token(request)
     if payload.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Admin role required")
+    if get_user(payload["sub"]) is None:
+        # Deleted users' tokens stop working immediately.
+        raise HTTPException(status_code=401, detail="Login required")
     return payload
 
 
@@ -127,6 +134,8 @@ def require_manager(request: Request) -> dict:
     payload = _decode_token(request)
     if payload.get("role") != "manager":
         raise HTTPException(status_code=403, detail="Manager role required")
+    if get_user(payload["sub"]) is None:
+        raise HTTPException(status_code=401, detail="Login required")
     return payload
 
 
@@ -210,6 +219,18 @@ def create_user_endpoint(req: CreateUserRequest, _: dict = Depends(require_admin
     except sqlite3.IntegrityError:
         raise HTTPException(status_code=409, detail="Username already exists")
     return {"status": "ok", "username": username}
+
+
+@app.post("/api/admin/users/delete")
+def delete_users_endpoint(req: DeleteUsersRequest, payload: dict = Depends(require_admin)):
+    """Delete accounts by username. Admin only; you cannot delete yourself."""
+    usernames = [u.strip() for u in req.usernames if u.strip()]
+    if not usernames:
+        raise HTTPException(status_code=422, detail="No users selected")
+    if payload["sub"].lower() in {u.lower() for u in usernames}:
+        raise HTTPException(status_code=400, detail="You cannot delete your own account")
+    deleted = delete_users(usernames)
+    return {"status": "ok", "deleted": deleted}
 
 
 # ---------------------------------------------------------------- data store

@@ -53,6 +53,10 @@ export function createUser(user, token) {
   return postJson('/api/admin/users', user, { Authorization: `Bearer ${token}` })
 }
 
+export function deleteUsers(usernames, token) {
+  return postJson('/api/admin/users/delete', { usernames }, { Authorization: `Bearer ${token}` })
+}
+
 export function managerLogin(username, password) {
   return postJson('/api/manager/login', { username, password })
 }

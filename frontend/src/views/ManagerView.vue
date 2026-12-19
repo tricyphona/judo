@@ -96,7 +96,6 @@ const activeConfigLabel = computed(() => {
     parts.push(`${sortBy.value === 'mat' ? 'Mat' : 'Time'} ${sortDir.value === 1 ? '↑' : '↓'}`)
   }
   if (matFilter.value) parts.push(`Mat ${matFilter.value}`)
-  if (search.value.trim()) parts.push(`"${search.value.trim()}"`)
   return parts.join(' · ')
 })
 
@@ -148,6 +147,7 @@ function toggleSort(key) {
     <p v-if="error" class="error banner">{{ error }}</p>
     <div class="card">
       <h2>{{ club || 'Your players' }}</h2>
+      <input v-model="search" placeholder="Search player…" class="search" />
       <button class="mini-toggle" @click="showControls = !showControls">
         Sort &amp; filter {{ showControls ? '−' : '+' }}
         <span v-if="activeConfigLabel" class="config-summary">{{ activeConfigLabel }}</span>
@@ -175,7 +175,6 @@ function toggleSort(key) {
             Mat {{ mat }}
           </button>
         </div>
-        <input v-model="search" placeholder="Search player…" />
       </div>
       <ul class="match-list">
         <li v-for="p in visiblePlayers" :key="p.name" :class="{ passed: isPassed(p) }">
