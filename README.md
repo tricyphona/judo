@@ -227,7 +227,7 @@ Ready-to-use configs: `deploy/nginx-judo.conf`, `deploy/judo.service`,
    sudo -u judo uv pip install --python .venv/bin/python fastapi 'uvicorn[standard]' \
        python-multipart openpyxl xlrd PyJWT 'pwdlib[argon2]' prometheus-client
    cd /opt/judo/frontend && npm ci && npm run build
-   sudo cp -r dist/* /var/www/judo/   # run from frontend; or point nginx root at dist
+   sudo cp -r /opt/judo/frontend/dist /var/www/judo/   # -> /var/www/judo/dist (nginx root)
    sudo chown -R judo:judo /opt/judo
    ```
 3. **Secrets** (`/etc/judo/env`, from `deploy/env.example`):
