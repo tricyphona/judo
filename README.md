@@ -156,15 +156,24 @@ start time, mat and class & poule.
 - Sessions are **JWTs (HS256) with a 12 h expiry** carrying `sub` + `role`,
   signed with `JWT_SECRET`. Dev default: a random secret per boot; set a stable
   random `JWT_SECRET` in production. Admin endpoints require `role == "admin"`.
-- Login is **rate-limited on all login endpoints** (player name lookup, admin,
-  manager): failed attempts per IP in a sliding 5-minute window — 10 for player
-  lookups, 5 for staff logins — then 429. Successful logins clear the counter,
-  so legitimate use (including the player page's 30 s poll) is never blocked;
-  only guessing/enumeration is slowed.
+- Login is **rate-limited on all login endpoints**. Staff logins (admin/manager):
+  5 failed attempts per 5 minutes, counted on **two independent keys — per IP
+  and per username** — either one tripping blocks the attempt (blocks both
+  password spraying from one IP and brute-forcing one account from many IPs).
+  Player name lookup: per-IP **progressive backoff** — each failure doubles the
+  cooldown before the next attempt (2 s, 4 s, 8 s, … capped at 5 min), so
+  enumeration from one IP gets exponentially slower while a single typo costs
+  only seconds. Successful logins clear the counter, so legitimate use
+  (including the player page's 30 s poll) is never blocked.
 - **Change password**: logged-in users can change their own password on the
   `/admin` page (`POST /api/admin/password`, requires the current password,
   min. 8 characters); the new hash is stored in SQLite. Existing JWTs stay
   valid until their expiry.
+- **Admin password reset**: on `/admin/users`, each row has a **Reset password**
+  action (`POST /api/admin/users/reset-password`). This bumps the user's
+  `session_version`, which is embedded in the JWT (`sv` claim) — so the
+  target's existing sessions are revoked immediately. Resetting your own
+  account via this route is blocked; use change-password instead.
 
 In the frontend, the admin page lives at **`/admin`** (e.g. http://localhost:5173/admin);
 the player page stays at `/`. The token is kept in `sessionStorage` for the
@@ -189,10 +198,74 @@ tab focus.
 | POST | `/api/admin/login` | `{username, password}` → JWT (admin or manager) |
 | POST | `/api/admin/password` | change own password (logged-in) |
 | GET | `/api/admin/users` | list users, no hashes (admin) |
+| GET | `/api/admin/clubs` | distinct clubs from the uploaded sheet (admin) — feeds the club search dropdown on `/admin/users/new` |
 | POST | `/api/admin/users` | create admin/manager account (admin) — also via the `/admin/users` page |
 | POST | `/api/admin/users/delete` | delete accounts by username (admin; self-delete blocked) |
+| POST | `/api/admin/users/reset-password` | admin sets a new password for another user; revokes their sessions |
 | POST | `/api/manager/login` | `{username, password}` → JWT (same check as admin login) |
 | GET | `/api/manager/players` | assignments of the manager's own club (manager) — powers the `/manager` page |
+
+## Production deployment (Hetzner VM + nginx + certbot)
+
+Target: `judo.lapoutre.dev` on a Hetzner VM. nginx serves the built frontend
+statically and proxies `/api/*` and `/metrics` to uvicorn on `127.0.0.1:8000`.
+Ready-to-use configs: `deploy/nginx-judo.conf`, `deploy/judo.service`,
+`deploy/env.example`. The admin uploads the Excel themselves via `/admin`.
+
+1. **VM basics**: DNS A record `judo.lapoutre.dev` → VM IP. Firewall allows
+   22, 80, 443 only. Create a `judo` service user and directories:
+   ```bash
+   sudo useradd --system --home /opt/judo --shell /usr/sbin/nologin judo
+   sudo mkdir -p /opt/judo /var/lib/judo /var/www/judo /etc/judo
+   sudo chown -R judo:judo /opt/judo /var/lib/judo
+   ```
+2. **Install the app** (as your SSH user, then hand ownership to `judo`):
+   ```bash
+   sudo git clone <repo-url> /opt/judo   # or scp the project over
+   cd /opt/judo/backend
+   sudo -u judo uv venv .venv --python 3.12
+   sudo -u judo uv pip install --python .venv/bin/python fastapi 'uvicorn[standard]' \
+       python-multipart openpyxl xlrd PyJWT 'pwdlib[argon2]' prometheus-client
+   cd /opt/judo/frontend && npm ci && npm run build
+   sudo cp -r dist/* /var/www/judo/   # run from frontend; or point nginx root at dist
+   sudo chown -R judo:judo /opt/judo
+   ```
+3. **Secrets** (`/etc/judo/env`, from `deploy/env.example`):
+   ```bash
+   sudo cp deploy/env.example /etc/judo/env
+   sudo chmod 600 /etc/judo/env
+   # edit: JWT_SECRET and PROMETHEUS_TOKEN = $(openssl rand -hex 32)
+   # first boot only: set ADMIN_PASSWORD to bootstrap the admin account
+   ```
+4. **Backend service**:
+   ```bash
+   sudo cp deploy/judo.service /etc/systemd/system/judo.service
+   sudo systemctl daemon-reload && sudo systemctl enable --now judo
+   sudo systemctl status judo
+   ```
+   Single worker on purpose (in-memory schedule). `--proxy-headers
+   --forwarded-allow-ips=127.0.0.1` makes rate limiting see real client IPs.
+5. **nginx + TLS**:
+   ```bash
+   sudo cp deploy/nginx-judo.conf /etc/nginx/sites-available/judo
+   sudo ln -s /etc/nginx/sites-available/judo /etc/nginx/sites-enabled/judo
+   sudo nginx -t && sudo systemctl reload nginx
+   sudo certbot --nginx -d judo.lapoutre.dev   # TLS + auto-renewal
+   ```
+6. **First login**: browse to `https://judo.lapoutre.dev/admin`, log in with the
+   bootstrapped admin, create your users via **Manage users**, upload the Excel
+   yourself. Then remove `ADMIN_PASSWORD` from `/etc/judo/env` and restart:
+   `sudo systemctl restart judo`.
+7. **Home monitoring**: Prometheus scrapes `https://judo.lapoutre.dev/metrics`
+   with header `x-prometheus-token: <PROMETHEUS_TOKEN>` (required in production):
+   ```yaml
+   - job_name: judo-backend
+     scheme: https
+     static_configs:
+       - targets: ['judo.lapoutre.dev']
+     headers:
+       x-prometheus-token: <PROMETHEUS_TOKEN>
+   ```
 
 ## Tests
 

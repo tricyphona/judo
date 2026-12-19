@@ -1,21 +1,21 @@
 <script setup>
-// User administration (/admin/users): create admin/manager accounts, list users.
-// Admin only — requires the admin token from /admin.
+// User administration (/admin/users): list users, reset passwords, delete accounts.
+// Creating users happens on /admin/users/new. Admin only — requires the admin token.
 import { onMounted, ref } from 'vue'
-import { createUser, deleteUsers, listUsers } from '../api'
+import { deleteUsers, listUsers, resetUserPassword } from '../api'
 import { navigate } from '../router'
+import PageNav from '../components/PageNav.vue'
 
 const token = sessionStorage.getItem('judo_admin_token') || ''
 const users = ref([])
-const username = ref('')
-const role = ref('manager')
-const password = ref('')
-const club = ref('')
 const error = ref('')
 const msg = ref('')
 const busy = ref(false)
 const deleteMode = ref(false)
 const selected = ref([])
+const resetTarget = ref('')
+const resetPw = ref('')
+const resetBusy = ref(false)
 
 // Own username from the JWT payload, so we can disable its checkbox.
 const ownUsername = (() => {
@@ -35,6 +35,38 @@ function toggleSelect(name) {
 function toggleDeleteMode() {
   deleteMode.value = !deleteMode.value
   selected.value = []
+}
+
+function startReset(name) {
+  resetTarget.value = name
+  resetPw.value = ''
+  error.value = ''
+  msg.value = ''
+}
+
+async function submitReset() {
+  if (!resetTarget.value || !resetPw.value) return
+  error.value = ''
+  msg.value = ''
+  resetBusy.value = true
+  try {
+    const { status, data } = await resetUserPassword(resetTarget.value, resetPw.value, token)
+    if (status === 401) {
+      navigate('/admin')
+      return
+    }
+    if (status !== 200) {
+      error.value = data.detail || 'Could not reset password.'
+      return
+    }
+    msg.value = `Password reset for ${resetTarget.value}. Their existing sessions are now invalid.`
+    resetTarget.value = ''
+    resetPw.value = ''
+  } catch {
+    error.value = 'Something went wrong. Please try again in a minute.'
+  } finally {
+    resetBusy.value = false
+  }
 }
 
 async function removeSelected() {
@@ -78,66 +110,34 @@ async function loadUsers() {
   }
 }
 
-async function submit() {
-  error.value = ''
-  msg.value = ''
-  busy.value = true
-  try {
-    const { status, data } = await createUser(
-      { username: username.value, role: role.value, password: password.value, club: club.value },
-      token,
-    )
-    if (status === 401) {
-      navigate('/admin')
-      return
-    }
-    if (status !== 200) {
-      error.value = data.detail || 'Could not create user.'
-      return
-    }
-    msg.value = `Created ${data.username}.`
-    username.value = password.value = club.value = ''
-    await loadUsers()
-  } catch {
-    error.value = 'Something went wrong. Please try again in a minute.'
-  } finally {
-    busy.value = false
-  }
-}
-
 onMounted(loadUsers)
+
+function logout() {
+  sessionStorage.removeItem('judo_admin_token')
+  navigate('/admin')
+}
 </script>
 
 <template>
+  <PageNav back-to="/admin" back-label="Back to admin" :logout="token ? logout : null" />
   <section class="card">
     <template v-if="!token">
       <h2>User administration</h2>
       <p class="sub">Please log in as admin first.</p>
-      <button class="mini-toggle" @click="navigate('/admin')">Go to admin login</button>
     </template>
     <template v-else>
-      <h2>Create user</h2>
-      <label for="newuser">Username</label>
-      <input id="newuser" v-model="username" placeholder="e.g. manager1" />
-      <label for="newrole">Role</label>
-      <select id="newrole" v-model="role">
-        <option value="manager">Manager</option>
-        <option value="admin">Admin</option>
-      </select>
-      <label for="newpw">Password (min. 8 characters)</label>
-      <input id="newpw" v-model="password" type="password" />
-      <label for="newclub">Club (for managers)</label>
-      <input id="newclub" v-model="club" placeholder="e.g. AV Helvetica" />
-      <button :disabled="busy || !username || !password" @click="submit">
-        {{ busy ? 'Creating…' : 'Create user' }}
-      </button>
-      <p v-if="msg" class="ok">{{ msg }}</p>
       <p v-if="error" class="error">{{ error }}</p>
+      <p v-if="msg" class="ok">{{ msg }}</p>
 
-      <h2 class="pw-heading">Existing users</h2>
-      <button class="mini-toggle" @click="toggleDeleteMode">
-        {{ deleteMode ? 'Cancel delete' : 'Delete users…' }}
-      </button>
+      <div class="list-header">
+        <h2>Existing users</h2>
+        <div class="list-actions">
+          <button class="btn-green" @click="navigate('/admin/users/new')">＋ Create user</button>
+          <button class="btn-danger-outline" @click="toggleDeleteMode">
+            {{ deleteMode ? 'Cancel delete' : 'Delete users…' }}
+          </button>
+        </div>
+      </div>
       <ul class="match-list">
         <li v-for="u in users" :key="u.username">
           <input
@@ -152,8 +152,23 @@ onMounted(loadUsers)
           <span class="mat">{{ u.username }}</span>
           <span class="when">{{ u.role }}</span>
           <span class="opp">{{ u.club }}</span>
+          <button
+            v-if="!deleteMode && u.username.toLowerCase() !== ownUsername.toLowerCase()"
+            class="mini-toggle row-action"
+            @click="startReset(u.username)"
+          >
+            Reset password
+          </button>
         </li>
       </ul>
+      <div v-if="resetTarget" class="reset-form">
+        <label for="resetpw">New password for {{ resetTarget }} (min. 8 characters)</label>
+        <input id="resetpw" v-model="resetPw" type="password" @keyup.enter="submitReset" />
+        <button :disabled="resetBusy || resetPw.length < 8" @click="submitReset">
+          {{ resetBusy ? 'Saving…' : 'Set new password' }}
+        </button>
+        <button class="mini-toggle" @click="resetTarget = ''">Cancel</button>
+      </div>
       <button
         v-if="deleteMode"
         class="btn-danger"
@@ -162,7 +177,6 @@ onMounted(loadUsers)
       >
         Delete selected ({{ selected.length }})
       </button>
-      <button class="mini-toggle" @click="navigate('/admin')">Back to admin</button>
     </template>
   </section>
 </template>

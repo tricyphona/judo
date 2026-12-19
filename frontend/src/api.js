@@ -57,6 +57,18 @@ export function deleteUsers(usernames, token) {
   return postJson('/api/admin/users/delete', { usernames }, { Authorization: `Bearer ${token}` })
 }
 
+export function getClubs(token) {
+  return getJson('/api/admin/clubs', token)
+}
+
+export function resetUserPassword(username, newPassword, token) {
+  return postJson(
+    '/api/admin/users/reset-password',
+    { username, new_password: newPassword },
+    { Authorization: `Bearer ${token}` },
+  )
+}
+
 export function managerLogin(username, password) {
   return postJson('/api/manager/login', { username, password })
 }

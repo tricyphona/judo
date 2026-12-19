@@ -87,8 +87,16 @@ TOKEN_TTL = timedelta(hours=12)
 # legitimate use — including the player page's 30 s poll — is never blocked;
 # only guessing/enumeration is slowed down.
 LOGIN_WINDOW_SEC = 300
-STAFF_LOGIN_MAX_ATTEMPTS = 5   # admin + manager login
-PLAYER_LOGIN_MAX_ATTEMPTS = 10  # player name lookup (unknown names count)
+STAFF_LOGIN_MAX_ATTEMPTS = 5   # admin + manager login: per IP AND per username
+
+# Player login: per client IP with progressive backoff — each failure doubles
+# the cooldown before the next attempt is allowed (2s, 4s, 8s, ... capped at
+# 5 min). Enumeration from one IP gets exponentially slower, while a single
+# typo costs a legitimate player only a few seconds. Successful logins clear
+# the slate, so the player page's 30 s poll is never blocked.
+PLAYER_BACKOFF_BASE_SEC = 2
+PLAYER_BACKOFF_MAX_SEC = 300
+PLAYER_BACKOFF_WINDOW_SEC = 900  # failures older than this stop counting
 login_failures: dict[str, list[float]] = {}
 
 
@@ -106,6 +114,22 @@ def _record_failure(key: str, now: float, failures: list[float]) -> None:
 
 def _clear_failures(key: str) -> None:
     login_failures.pop(key, None)
+
+
+def _check_player_rate(key: str) -> tuple[float, list[float]]:
+    """Progressive backoff: the more recent failures, the longer the cooldown."""
+    now = perf_counter()
+    failures = [t for t in login_failures.get(key, []) if now - t < PLAYER_BACKOFF_WINDOW_SEC]
+    if failures:
+        exponent = min(len(failures) - 1, 20)  # avoid huge shifts
+        wait = min(PLAYER_BACKOFF_BASE_SEC * (2 ** exponent), PLAYER_BACKOFF_MAX_SEC)
+        remaining = wait - (now - failures[-1])
+        if remaining > 0:
+            raise HTTPException(
+                status_code=429,
+                detail=f"Too many attempts. Try again in {int(remaining) + 1} seconds.",
+            )
+    return now, failures
 
 
 class StaffLoginRequest(BaseModel):
@@ -129,6 +153,11 @@ class DeleteUsersRequest(BaseModel):
     usernames: list[str]
 
 
+class ResetPasswordRequest(BaseModel):
+    username: str
+    new_password: str
+
+
 def _decode_token(request: Request) -> dict:
     auth = request.headers.get("authorization", "")
     token = auth.removeprefix("Bearer ").strip()
@@ -143,9 +172,13 @@ def require_admin(request: Request) -> dict:
     payload = _decode_token(request)
     if payload.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Admin role required")
-    if get_user(payload["sub"]) is None:
+    user = get_user(payload["sub"])
+    if user is None:
         # Deleted users' tokens stop working immediately.
         raise HTTPException(status_code=401, detail="Login required")
+    if payload.get("sv", 0) != user["session_version"]:
+        # Password was reset since this token was issued.
+        raise HTTPException(status_code=401, detail="Session expired")
     return payload
 
 
@@ -154,15 +187,24 @@ def require_manager(request: Request) -> dict:
     payload = _decode_token(request)
     if payload.get("role") != "manager":
         raise HTTPException(status_code=403, detail="Manager role required")
-    if get_user(payload["sub"]) is None:
+    user = get_user(payload["sub"])
+    if user is None:
         raise HTTPException(status_code=401, detail="Login required")
+    if payload.get("sv", 0) != user["session_version"]:
+        raise HTTPException(status_code=401, detail="Session expired")
     return payload
 
 
 def _issue_token(user) -> str:
     now_dt = datetime.now(timezone.utc)
     return jwt.encode(
-        {"sub": user["username"], "role": user["role"], "iat": now_dt, "exp": now_dt + TOKEN_TTL},
+        {
+            "sub": user["username"],
+            "role": user["role"],
+            "sv": user["session_version"],
+            "iat": now_dt,
+            "exp": now_dt + TOKEN_TTL,
+        },
         JWT_SECRET,
         algorithm="HS256",
     )
@@ -170,13 +212,22 @@ def _issue_token(user) -> str:
 
 @app.post("/api/admin/login")
 def admin_login(req: StaffLoginRequest, request: Request):
-    key = f"staff:{request.client.host if request.client else 'unknown'}"
-    now, failures = _check_rate(key, STAFF_LOGIN_MAX_ATTEMPTS)
+    # Two independent keys, either may trip: per IP (blocks spraying many
+    # accounts from one address) and per username (blocks brute-forcing one
+    # account from many addresses). Usernames are normalized like the DB
+    # lookup (case-insensitive).
+    ip = request.client.host if request.client else "unknown"
+    ip_key = f"staff:ip:{ip}"
+    user_key = f"staff:user:{_norm(req.username)}"
+    now, ip_failures = _check_rate(ip_key, STAFF_LOGIN_MAX_ATTEMPTS)
+    _, user_failures = _check_rate(user_key, STAFF_LOGIN_MAX_ATTEMPTS)
     user = verify_user(req.username, req.password)
     if user is None:
-        _record_failure(key, now, failures)
+        _record_failure(ip_key, now, ip_failures)
+        _record_failure(user_key, now, user_failures)
         raise HTTPException(status_code=401, detail="Wrong username or password")
-    _clear_failures(key)
+    _clear_failures(ip_key)
+    _clear_failures(user_key)
     return {"token": _issue_token(user)}
 
 
@@ -221,6 +272,13 @@ def get_users(_: dict = Depends(require_admin)):
     return {"users": list_users()}
 
 
+@app.get("/api/admin/clubs")
+def get_clubs(_: dict = Depends(require_admin)):
+    """Distinct club names from the currently uploaded sheet. Admin only;
+    used for the searchable club dropdown when creating users."""
+    return {"clubs": sorted({m.club for m in matches if m.club})}
+
+
 @app.post("/api/admin/users")
 def create_user_endpoint(req: CreateUserRequest, _: dict = Depends(require_admin)):
     """Create a new admin or manager account. Admin only."""
@@ -248,6 +306,23 @@ def delete_users_endpoint(req: DeleteUsersRequest, payload: dict = Depends(requi
         raise HTTPException(status_code=400, detail="You cannot delete your own account")
     deleted = delete_users(usernames)
     return {"status": "ok", "deleted": deleted}
+
+
+@app.post("/api/admin/users/reset-password")
+def reset_password(req: ResetPasswordRequest, payload: dict = Depends(require_admin)):
+    """Admin sets a new password for another user. Revokes that user's
+    existing sessions (session_version bump). Own account must use the
+    change-password endpoint instead (which requires the current password)."""
+    username = req.username.strip()
+    if username.lower() == payload["sub"].lower():
+        raise HTTPException(status_code=400, detail="Use change password for your own account")
+    user = get_user(username)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    if len(req.new_password) < 8:
+        raise HTTPException(status_code=422, detail="New password must be at least 8 characters")
+    update_password(user["username"], req.new_password, revoke=True)
+    return {"status": "ok"}
 
 
 # ---------------------------------------------------------------- data store
@@ -395,7 +470,7 @@ def health():
 @app.post("/api/login", response_model=LoginResponse)
 def login(req: PlayerLoginRequest, request: Request):
     key = f"player:{request.client.host if request.client else 'unknown'}"
-    now, failures = _check_rate(key, PLAYER_LOGIN_MAX_ATTEMPTS)
+    now, failures = _check_player_rate(key)
     player = _find_player(req.name)
     if player is None:
         _record_failure(key, now, failures)

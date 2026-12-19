@@ -3,6 +3,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { playerLogin } from '../api'
 import { MATCH_BUFFER_MIN, fmtTime, matchMinutes } from '../time'
+import VenueMap from '../components/VenueMap.vue'
 
 const player = ref(localStorage.getItem('judo_player') || '')
 const now = ref(new Date())
@@ -13,6 +14,12 @@ const myMatches = ref([])
 const error = ref('')
 const loading = ref(false)
 const hidePassed = ref(localStorage.getItem('judo_hide_passed') === '1')
+const showMap = ref(localStorage.getItem('judo_show_map') !== '0') // default: visible
+
+function toggleMap() {
+  showMap.value = !showMap.value
+  localStorage.setItem('judo_show_map', showMap.value ? '1' : '0')
+}
 
 async function refreshMyMatches() {
   if (!player.value) return
@@ -48,6 +55,10 @@ async function loadSchedule(name) {
     const { status, data } = await playerLogin(name)
     if (status === 404) {
       error.value = `No player found named "${name}". Check the spelling.`
+      return
+    }
+    if (status === 429) {
+      error.value = data.detail || 'Too many attempts. Please wait a moment and try again.'
       return
     }
     if (status !== 200) throw new Error('login failed')
@@ -114,10 +125,16 @@ const visibleMyMatches = computed(() =>
         <p class="big">You are expected at <strong>mat {{ nextMatch.mat }}</strong></p>
         <p class="time">at <strong>{{ fmtTime(nextMatch) }}</strong></p>
         <p v-if="nextMatch.poule" class="vs">Poule {{ nextMatch.poule }}</p>
+        <VenueMap v-if="showMap" :highlight-mat="nextMatch.mat" class="map-preview" />
       </template>
       <p v-else-if="myMatches.length">All your matches have passed. Good job today!</p>
       <p v-else-if="!error">No matches scheduled for you yet.</p>
-      <button class="ghost" @click="logout">Not you? Switch player</button>
+      <div class="btn-row card-actions">
+        <button v-if="nextMatch" class="btn-subtle" :class="{ active: showMap }" @click="toggleMap">
+          {{ showMap ? 'Hide map' : 'Show map' }}
+        </button>
+        <button class="ghost" @click="logout">Not you? Switch player</button>
+      </div>
     </div>
 
     <div v-if="myMatches.length" class="card">

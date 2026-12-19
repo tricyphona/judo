@@ -3,8 +3,9 @@
 // own club's players — time, mat, name — with sort, mat filter and search.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { getManagerPlayers, managerLogin } from '../api'
-import { navigate } from '../router'
 import { MATCH_BUFFER_MIN, fmtTime, matchMinutes } from '../time'
+import PageNav from '../components/PageNav.vue'
+import VenueMap from '../components/VenueMap.vue'
 
 const token = ref(sessionStorage.getItem('judo_manager_token') || '')
 const username = ref('')
@@ -24,6 +25,40 @@ const matFilter = ref(0)
 const search = ref('')
 const showControls = ref(false)
 const hidePassed = ref(localStorage.getItem('judo_mgr_hide_passed') === '1')
+const showMap = ref(localStorage.getItem('judo_mgr_show_map') !== '0') // default: visible
+const highlightPlayers = ref(localStorage.getItem('judo_mgr_highlight') === '1') // default: off
+
+function toggleMap() {
+  showMap.value = !showMap.value
+  localStorage.setItem('judo_mgr_show_map', showMap.value ? '1' : '0')
+}
+
+function toggleHighlight() {
+  highlightPlayers.value = !highlightPlayers.value
+  localStorage.setItem('judo_mgr_highlight', highlightPlayers.value ? '1' : '0')
+  manualMats.value = null // back to the default highlight
+}
+
+// Manual per-mat highlighting: null = follow the default (Highlight my mats
+// setting); an array = explicit set of highlighted mats, toggled by clicking.
+const manualMats = ref(null)
+
+const effectiveHighlight = computed(() =>
+  manualMats.value !== null
+    ? manualMats.value
+    : highlightPlayers.value ? playerMats.value : [],
+)
+
+function onMatClick(n) {
+  if (manualMats.value === null) manualMats.value = [...effectiveHighlight.value]
+  manualMats.value = manualMats.value.includes(n)
+    ? manualMats.value.filter((m) => m !== n)
+    : [...manualMats.value, n]
+}
+
+function resetHighlight() {
+  manualMats.value = null
+}
 
 function toggleHidePassed() {
   hidePassed.value = !hidePassed.value
@@ -93,6 +128,9 @@ const mats = computed(() =>
   [...new Set(players.value.map((p) => p.mat))].sort((a, b) => a - b),
 )
 
+// Mats where this club has players expected — only used when highlighting is on.
+const playerMats = computed(() => mats.value)
+
 const nowMinutes = computed(() => now.value.getHours() * 60 + now.value.getMinutes())
 const isPassed = (p) => matchMinutes(p) < nowMinutes.value - MATCH_BUFFER_MIN
 
@@ -109,12 +147,13 @@ const visiblePlayers = computed(() => {
   let list = players.value
   const q = search.value.trim().toLowerCase()
   if (q) {
-    // Search takes priority over the mat filter: matches are always displayed.
+    // Search overrides ALL filters: matches are always displayed, including
+    // passed ones and regardless of mat filter or hide-passed.
     list = list.filter((p) => p.name.toLowerCase().includes(q))
-  } else if (matFilter.value) {
-    list = list.filter((p) => p.mat === matFilter.value)
+  } else {
+    if (matFilter.value) list = list.filter((p) => p.mat === matFilter.value)
+    if (hidePassed.value) list = list.filter((p) => !isPassed(p))
   }
-  if (hidePassed.value) list = list.filter((p) => !isPassed(p))
   const key =
     sortBy.value === 'mat'
       ? (p) => [p.mat, matchMinutes(p)]
@@ -139,6 +178,7 @@ function toggleSort(key) {
 </script>
 
 <template>
+  <PageNav back-label="Back to player page" :logout="token ? logout : null" />
   <!-- Manager login -->
   <section v-if="!token" class="card">
     <h2>Team manager login</h2>
@@ -150,7 +190,6 @@ function toggleSort(key) {
       {{ busy ? 'Logging in…' : 'Log in' }}
     </button>
     <p v-if="error" class="error">{{ error }}</p>
-    <button class="mini-toggle" @click="navigate('/')">Back to player page</button>
   </section>
 
   <!-- Club overview -->
@@ -158,11 +197,54 @@ function toggleSort(key) {
     <p v-if="error" class="error banner">{{ error }}</p>
     <div class="card">
       <h2>{{ club || 'Your players' }}</h2>
+      <div class="btn-row manager-map-actions">
+        <button class="btn-subtle" :class="{ active: showMap }" @click="toggleMap">
+          {{ showMap ? 'Hide map' : 'Show map' }}
+        </button>
+        <button
+          v-if="showMap"
+          class="btn-subtle"
+          :class="{ active: highlightPlayers }"
+          @click="toggleHighlight"
+          title="Highlight the mats where your players are expected"
+        >
+          Highlight my mats
+        </button>
+        <button
+          v-if="showMap && manualMats !== null"
+          class="btn-subtle"
+          @click="resetHighlight"
+          title="Restore the default highlight"
+        >
+          Reset highlight
+        </button>
+      </div>
+      <VenueMap
+        v-if="showMap"
+        :highlight-mat="effectiveHighlight"
+        selectable
+        class="manager-map"
+        @mat-click="onMatClick"
+      />
+      <p v-if="showMap" class="sub">Click a mat to toggle its highlight.</p>
       <input v-model="search" placeholder="Search player…" class="search" />
-      <button class="mini-toggle" @click="showControls = !showControls">
-        Sort &amp; filter {{ showControls ? '−' : '+' }}
-        <span v-if="activeConfigLabel" class="config-summary">{{ activeConfigLabel }}</span>
-      </button>
+      <div class="btn-row manager-actions">
+        <button
+          class="btn-secondary"
+          :class="{ active: showControls }"
+          @click="showControls = !showControls"
+        >
+          Sort &amp; filter {{ showControls ? '−' : '+' }}
+          <span v-if="activeConfigLabel" class="config-summary">{{ activeConfigLabel }}</span>
+        </button>
+        <button
+          class="btn-outline"
+          :class="{ active: hidePassed }"
+          @click="toggleHidePassed"
+        >
+          {{ hidePassed ? 'Toon gespeelde wedstrijden' : 'Verberg gespeelde wedstrijden' }}
+        </button>
+      </div>
       <div v-show="showControls" class="controls">
         <div class="btn-row">
           <button class="chip" :class="{ active: sortBy === 'mat' }" @click="toggleSort('mat')">
@@ -187,9 +269,6 @@ function toggleSort(key) {
           </button>
         </div>
       </div>
-      <button class="mini-toggle" @click="toggleHidePassed">
-        {{ hidePassed ? 'Toon gespeelde wedstrijden' : 'Verberg gespeelde wedstrijden' }}
-      </button>
       <ul class="match-list">
         <li v-for="p in visiblePlayers" :key="p.name" :class="{ passed: isPassed(p) }">
           <span class="mat">Mat {{ p.mat }}</span>
@@ -198,8 +277,6 @@ function toggleSort(key) {
         </li>
       </ul>
       <p v-if="!visiblePlayers.length" class="sub">No players found.</p>
-      <button class="ghost" @click="logout">Log out</button>
-      <button class="mini-toggle" @click="navigate('/')">Back to player page</button>
     </div>
   </section>
 </template>

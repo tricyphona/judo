@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from openpyxl import Workbook
 
 from main import app
+import main as main_module
 
 client = TestClient(app)
 
@@ -57,6 +58,10 @@ print("seed login ok (future):", m)
 r = client.post("/api/login", json={"name": "Nobody Here"})
 assert r.status_code == 404, r.text
 print("unknown player -> 404 ok")
+
+# reset the rate-limit state: the 404 above started a backoff cooldown that
+# would otherwise block the (valid) logins in later tests
+main_module.login_failures.clear()
 
 # admin auth: upload/seed require a token
 r = client.post("/api/admin/login", json={"username": "admin", "password": "wrong"})
@@ -208,6 +213,14 @@ assert any(u["username"] == "mgr1" and u["role"] == "manager" and u["club"] == "
 assert all("password_hash" not in u for u in users), users  # no hashes leaked
 print("user management ok")
 
+# clubs endpoint: distinct clubs from the currently uploaded sheet
+r = client.get("/api/admin/clubs")
+assert r.status_code == 401, r.text
+r = client.get("/api/admin/clubs", headers=AUTH)
+assert r.status_code == 200, r.text
+assert set(r.json()["clubs"]) == {"AV Helvetica", "Judo Vermeend"}, r.text  # xls upload data
+print("clubs endpoint ok")
+
 # the new manager can log in, but gets 403 on admin endpoints
 r = client.post("/api/admin/login", json={"username": "mgr1", "password": "managerpw123"})
 assert r.status_code == 200, r.text
@@ -230,6 +243,26 @@ assert [p["name"] for p in data["players"]] == ["Mies Til"], data
 assert set(data["players"][0].keys()) == {"name", "start_time", "mat", "poule"}, data
 print("manager players ok:", data["club"], [p["name"] for p in data["players"]])
 
+# admin password reset: validates input and revokes the target's sessions
+r = client.post("/api/admin/users/reset-password", json={"username": "mgr1", "new_password": "newmanagerpw123"})
+assert r.status_code == 401, r.text  # no token
+r = client.post("/api/admin/users/reset-password", headers=AUTH, json={"username": "admin", "new_password": "whatever123"})
+assert r.status_code == 400, r.text  # own account must use change-password
+r = client.post("/api/admin/users/reset-password", headers=AUTH, json={"username": "ghost", "new_password": "whatever123"})
+assert r.status_code == 404, r.text
+r = client.post("/api/admin/users/reset-password", headers=AUTH, json={"username": "mgr1", "new_password": "short"})
+assert r.status_code == 422, r.text
+r = client.post("/api/admin/users/reset-password", headers=AUTH, json={"username": "mgr1", "new_password": "newmanagerpw123"})
+assert r.status_code == 200, r.text
+r = client.get("/api/manager/players", headers=mgr_auth)
+assert r.status_code == 401, r.text  # existing session revoked by the reset
+r = client.post("/api/admin/login", json={"username": "mgr1", "password": "managerpw123"})
+assert r.status_code == 401, r.text  # old password no longer works
+r = client.post("/api/admin/login", json={"username": "mgr1", "password": "newmanagerpw123"})
+assert r.status_code == 200, r.text
+mgr_auth = {"Authorization": f"Bearer {r.json()['token']}"}  # fresh token for the deletion test
+print("admin password reset ok")
+
 # account deletion: admin only, no self-delete, deleted users' tokens die
 r = client.post("/api/admin/users/delete", json={"usernames": ["mgr1"]})
 assert r.status_code == 401, r.text
@@ -243,13 +276,43 @@ r = client.get("/api/manager/players", headers=mgr_auth)
 assert r.status_code == 401, r.text  # deleted user's token no longer works
 print("account deletion ok")
 
-# player login rate limit: 10 failed name lookups allowed, 11th -> 429
-for i in range(10):
-    r = client.post("/api/login", json={"name": f"Unknown Person {i}"})
-    assert r.status_code == 404, f"attempt {i + 1}: {r.text}"
-r = client.post("/api/login", json={"name": "Unknown Person 11"})
+# player login: per-IP progressive backoff on failures (2s, 4s, 8s, ...)
+import time as time_module
+
+r = client.post("/api/login", json={"name": "Nobody XYZ"})
+assert r.status_code == 404, r.text  # first failure starts the backoff
+r = client.post("/api/login", json={"name": "Mies Til"})
+assert r.status_code == 429, r.text  # immediate retry blocked, even a valid name
+time_module.sleep(2.2)               # base cooldown is 2s
+r = client.post("/api/login", json={"name": "Mies Til"})
+assert r.status_code == 200, r.text  # cooldown over; success clears the slate
+r = client.post("/api/login", json={"name": "Nobody XYZ"})
+assert r.status_code == 404, r.text  # new failure
+r = client.post("/api/login", json={"name": "Nobody XYZ"})
+assert r.status_code == 429, r.text  # immediate retry blocked again
+time_module.sleep(2.2)
+r = client.post("/api/login", json={"name": "Nobody XYZ"})
+assert r.status_code == 404, r.text  # second failure within the window
+r = client.post("/api/login", json={"name": "Mies Til"})
+assert r.status_code == 429, r.text  # backoff has doubled to 4s -> still blocked
+print("player login progressive backoff ok")
+
+# staff login: both per-IP and per-username keys apply, either may trip
+other = TestClient(app, client=("10.9.9.9", 50000))
+for i in range(5):
+    r = client.post("/api/admin/login", json={"username": "victim", "password": "wrongpass1"})
+    assert r.status_code == 401, f"attempt {i + 1}: {r.text}"
+# same username from a different IP is still blocked (username key tripped)
+r = other.post("/api/admin/login", json={"username": "victim", "password": "wrongpass1"})
 assert r.status_code == 429, r.text
-print("player login rate limit -> 429 ok")
+# a different username from that other IP is fine (fresh buckets)
+r = other.post("/api/admin/login", json={"username": "someone", "password": "wrongpass1"})
+assert r.status_code == 401, r.text
+# the default IP is blocked too now (its IP key tripped)
+r = client.post("/api/admin/login", json={"username": "someone", "password": "wrongpass1"})
+assert r.status_code == 429, r.text
+main_module.login_failures.clear()  # reset for the staff rate-limit test below
+print("staff dual-key rate limit ok")
 
 # rate limiting: 5 failed logins allowed, the 6th within 5 min -> 429
 for i in range(5):

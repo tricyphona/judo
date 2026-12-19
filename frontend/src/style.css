@@ -132,6 +132,162 @@ button.ghost {
   accent-color: #f59e0b;
 }
 
+.row-action {
+  margin-left: 0.75rem;
+}
+
+.reset-form {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid #334155;
+}
+
+.btn-secondary {
+  width: auto;
+  margin-top: 0.75rem;
+  padding: 0.6rem 1.1rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  background: transparent;
+  border: 1px solid #f59e0b;
+  color: #f59e0b;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.btn-secondary:hover {
+  background: #f59e0b;
+  color: #0f172a;
+}
+
+.btn-row .btn-secondary {
+  margin-top: 0;
+}
+
+.btn-secondary.active {
+  background: #f59e0b;
+  color: #0f172a;
+}
+
+.btn-secondary.active .config-summary {
+  color: #0f172a;
+}
+
+.btn-outline {
+  width: auto;
+  padding: 0.45rem 0.9rem;
+  font-size: 0.9rem;
+  font-weight: 500;
+  background: transparent;
+  border: 1px solid #475569;
+  color: #cbd5e1;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.btn-outline:hover,
+.btn-outline.active {
+  border-color: #f59e0b;
+  color: #f59e0b;
+}
+
+.manager-actions {
+  margin: 0.25rem 0 0.5rem;
+}
+
+.manager-actions .btn-secondary,
+.manager-actions .btn-outline {
+  padding: 0.5rem 0.9rem;
+  font-size: 0.9rem;
+  margin-top: 0;
+}
+
+.admin-actions {
+  margin-top: 1.5rem;
+}
+
+.btn-danger-outline {
+  width: auto;
+  padding: 0.45rem 0.9rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  background: transparent;
+  border: 1px solid #b91c1c;
+  color: #f87171;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.btn-danger-outline:hover {
+  background: #b91c1c;
+  color: #fff;
+}
+
+.list-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+}
+
+.list-header h2 {
+  margin: 0;
+}
+
+.list-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.btn-green {
+  width: auto;
+  padding: 0.45rem 0.9rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  background: transparent;
+  border: 1px solid #22c55e;
+  color: #4ade80;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.btn-green:hover {
+  background: #16a34a;
+  border-color: #16a34a;
+  color: #fff;
+}
+
+.btn-back {
+  width: auto;
+  margin-top: 0.75rem;
+  padding: 0.5rem 0.9rem;
+  font-size: 0.9rem;
+  font-weight: 500;
+  background: transparent;
+  border: 1px solid #475569;
+  color: #cbd5e1;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.btn-back:hover {
+  border-color: #f59e0b;
+  color: #f59e0b;
+}
+
+.page-nav {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.page-nav .btn-back {
+  margin-top: 0;
+}
+
 .highlight .hi {
   margin: 0 0 0.5rem;
   color: #94a3b8;
@@ -201,6 +357,167 @@ h2 {
 
 .search {
   margin-bottom: 0.5rem;
+}
+
+.combo {
+  position: relative;
+}
+
+.combo-list {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+  background: #1e293b;
+  border: 1px solid #475569;
+  border-radius: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+}
+
+.combo-option {
+  padding: 0.6rem 0.9rem;
+  cursor: pointer;
+}
+
+.combo-option:hover,
+.combo-option.active {
+  background: #334155;
+}
+
+/* Venue map (schematic floor plan) */
+.venue-map {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.map-hall {
+  fill: #0f172a;
+  stroke: #64748b;
+  stroke-width: 0.3;
+}
+
+.map-area {
+  fill: #16213a;
+  stroke: #475569;
+  stroke-width: 0.2;
+  stroke-dasharray: 0.8 0.4;
+}
+
+.map-mat {
+  fill: #1e293b;
+  stroke: #94a3b8;
+  stroke-width: 0.25;
+}
+
+.map-mat.mat-highlight {
+  fill: #f59e0b;
+  stroke: #fbbf24;
+  stroke-width: 0.4;
+}
+
+.map-mat.mat-clickable {
+  cursor: pointer;
+}
+
+.map-mat.mat-clickable:hover {
+  stroke: #fbbf24;
+  stroke-width: 0.4;
+}
+
+.map-mat-number {
+  pointer-events: none; /* clicks go to the mat rect, not the label */
+}
+
+.map-mat-number {
+  fill: #e2e8f0;
+  font-size: 2.2px;
+  font-weight: 700;
+}
+
+.map-mat-number.mat-highlight-text {
+  fill: #0f172a;
+}
+
+.map-label {
+  fill: #94a3b8;
+  font-size: 1.4px;
+}
+
+.map-label.small {
+  font-size: 1.1px;
+}
+
+.map-arrow {
+  stroke: #f87171;
+  stroke-width: 0.35;
+}
+
+.map-arrow-head {
+  fill: #f87171;
+}
+
+.map-preview {
+  margin-top: 0.75rem;
+}
+
+.manager-map-toggle {
+  margin-bottom: 0.5rem;
+}
+
+.manager-map-actions {
+  margin-bottom: 0.5rem;
+}
+
+.manager-map-actions .btn-subtle {
+  margin-top: 0;
+}
+
+.manager-map {
+  margin-bottom: 0.75rem;
+}
+
+.card-actions {
+  margin-top: 1rem;
+}
+
+.card-actions > button {
+  flex: 1;
+  margin-top: 0;
+}
+
+.card-actions .btn-subtle,
+.card-actions .ghost {
+  font-size: 0.9rem;
+  padding: 0.5rem 0.9rem;
+}
+
+.btn-subtle {
+  width: auto;
+  padding: 0.25rem 0.65rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+  background: transparent;
+  border: 1px solid #334155;
+  color: #94a3b8;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.btn-subtle:hover {
+  color: #e2e8f0;
+  border-color: #64748b;
+}
+
+.btn-subtle.active {
+  color: #cbd5e1;
+  border-color: #475569;
 }
 
 .match-list li.passed {

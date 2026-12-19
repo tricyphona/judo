@@ -36,7 +36,8 @@ def init_db() -> None:
                 username TEXT UNIQUE NOT NULL,
                 role TEXT NOT NULL CHECK (role IN ('admin', 'manager')),
                 password_hash TEXT NOT NULL,
-                club TEXT NOT NULL DEFAULT ''
+                club TEXT NOT NULL DEFAULT '',
+                session_version INTEGER NOT NULL DEFAULT 0
             )
             """
         )
@@ -50,6 +51,12 @@ def init_db() -> None:
                     "WARNING: no admin user exists. Create one with: "
                     ".venv/bin/python create_user.py <username> admin"
                 )
+        # Migration for older DBs: session_version revokes tokens on reset.
+        columns = {r["name"] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
+        if "session_version" not in columns:
+            conn.execute(
+                "ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0"
+            )
 
 
 def create_user(username: str, role: str, password: str, club: str = "") -> None:
@@ -80,12 +87,21 @@ def verify_user(username: str, password: str) -> sqlite3.Row | None:
     return user
 
 
-def update_password(username: str, new_password: str) -> None:
+def update_password(username: str, new_password: str, revoke: bool = False) -> None:
+    """Set a new password hash. With revoke=True, increment session_version so
+    all existing JWTs for this user stop validating immediately."""
     with connect() as conn:
-        conn.execute(
-            "UPDATE users SET password_hash = ? WHERE username = ?",
-            (password_hasher.hash(new_password), username),
-        )
+        if revoke:
+            conn.execute(
+                "UPDATE users SET password_hash = ?, session_version = session_version + 1 "
+                "WHERE username = ?",
+                (password_hasher.hash(new_password), username),
+            )
+        else:
+            conn.execute(
+                "UPDATE users SET password_hash = ? WHERE username = ?",
+                (password_hasher.hash(new_password), username),
+            )
 
 
 def list_users() -> list[dict]:
