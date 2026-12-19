@@ -343,49 +343,9 @@ class Match(BaseModel):
     club: str = ""  # Naam vereniging, e.g. "AV Helvetica"
 
 
-# In-memory store; replaced wholesale on each admin upload.
+# In-memory store; starts empty and is replaced wholesale on each admin
+# upload. A restart clears it — the admin re-uploads the sheet afterwards.
 matches: list[Match] = []
-
-
-def _seed() -> None:
-    """Demo data so the app works before the admin uploads a sheet.
-
-    8 players, one assignment each (start time, mat, class & poule).
-    Times are relative to now so a tester immediately sees a passed and an
-    upcoming assignment.
-    """
-    global matches
-    players = [
-        "Anna de Vries", "Sanne Jansen", "Peter Bakker", "Lars Mulder",
-        "Emma Visser", "Daan Smit", "Fleur Hendriks", "Jip de Groot",
-    ]
-    poules = ["A1-1", "A1-2", "B1-1", "B1-2", "A2-1", "B2-1", "C1-1", "A1-3"]
-    clubs = ["AV Helvetica", "AV Helvetica", "Judo Vermeend", "AV Helvetica",
-             "Judo Vermeend", "Judo Vermeend", "AV Helvetica", "Judo Vermeend"]
-    # Minutes from now: anna's is in the past, jip's in the future.
-    offsets = [-15, 0, 15, 30, 45, 60, 75, 90]
-    now = datetime.now()
-    end_of_day = now.replace(hour=23, minute=59, second=0, microsecond=0)
-
-    def at(offset: int) -> datetime:
-        # Clamp to 23:59 so times never wrap past midnight and stay sortable.
-        t = min(now + timedelta(minutes=offset), end_of_day)
-        return t
-
-    matches = [
-        Match(
-            id=i + 1,
-            mat=(i % 3) + 1,
-            start_time=at(off),
-            player1=name,
-            poule=poules[i],
-            club=clubs[i],
-        )
-        for i, (name, off) in enumerate(zip(players, offsets))
-    ]
-
-
-_seed()
 
 
 # ------------------------------------------------------------------- helpers
@@ -483,12 +443,6 @@ def login(req: PlayerLoginRequest, request: Request):
         raise HTTPException(status_code=404, detail="Player not found")
     _clear_failures(key)
     return LoginResponse(player=player, matches=_player_matches(player))
-
-
-@app.post("/api/admin/seed")
-def reseed(_: dict = Depends(require_admin)):
-    _seed()
-    return {"status": "ok", "matches": len(matches)}
 
 
 # Tournament Excel layout (fixed column positions, 0-indexed):

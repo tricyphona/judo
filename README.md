@@ -78,17 +78,22 @@ cd frontend
 npm run dev
 ```
 
-**6. Open the website**
+**6. Create the first admin and upload the schedule**
 
-Go to **http://localhost:5173** in a browser and log in with a demo name, e.g. `Anna de Vries`.
-
-**7. (Admin) upload the real Excel schedule**
+The schedule starts empty — there is no demo data. From the project folder:
 
 ```bash
-curl -F "file=@backend/sample_schedule.xlsx" http://localhost:8000/api/admin/upload
+cd backend
+.venv/bin/python create_user.py admin admin   # prompts for a password (hidden)
 ```
 
-or upload any `.xls`/`.xlsx` via the upload form at **http://localhost:8000/docs** (POST `/api/admin/upload` → "Try it out").
+Then log in at **http://localhost:5173/admin** and upload
+`backend/sample_schedule.xlsx` via the upload form.
+
+**7. Open the website**
+
+Go to **http://localhost:5173** and look up a player from the uploaded sheet
+(e.g. `Anna de Vries`, who is in the sample sheet).
 
 **Troubleshooting**
 
@@ -116,8 +121,8 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173 and log in with a name, e.g. `Anna de Vries`
-(demo data is seeded automatically; `POST /api/admin/seed` restores it).
+Open http://localhost:5173. The schedule starts empty — upload a sheet via
+the admin page first (see below), then look up players by name.
 
 ## Admin: upload the schedule
 
@@ -141,7 +146,7 @@ curl -F "file=@backend/sample_schedule.xlsx" http://localhost:8000/api/admin/upl
 The upload replaces the current schedule. Each player has one assignment:
 start time, mat and class & poule.
 
-**Admin login required.** Uploading (and reseeding) needs a bearer token from
+**Admin login required.** Uploading needs a bearer token from
 `POST /api/admin/login` with `{username, password}`. Auth is production-style:
 
 - Users live in **SQLite** (`backend/judo.db`, path via `JUDO_DB`, gitignored):
@@ -194,7 +199,6 @@ tab focus.
 | GET | `/api/health` | service status |
 | POST | `/api/login` | body `{"name": "..."}` → player + eigen wedstrijden (alleen mat + tijd + poule, geen club; 404 bij onbekende naam, case-insensitive; rate-limited) |
 | POST | `/api/admin/upload` | upload `.xls`/`.xlsx` schedule (admin) |
-| POST | `/api/admin/seed` | restore demo data (admin) |
 | POST | `/api/admin/login` | `{username, password}` → JWT (admin or manager) |
 | POST | `/api/admin/password` | change own password (logged-in) |
 | GET | `/api/admin/users` | list users, no hashes (admin) |

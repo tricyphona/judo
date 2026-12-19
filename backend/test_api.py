@@ -24,35 +24,16 @@ import main as main_module
 client = TestClient(app)
 
 
-def to_min(t):
-    dt = datetime.fromisoformat(t)
-    return dt.hour * 60 + dt.minute
-
-
-now_min = datetime.now().hour * 60 + datetime.now().minute
-
-# health + seed: 8 players, one assignment each (time, mat, poule)
+# health: the schedule starts empty — no demo seed anymore
 r = client.get("/api/health")
-assert r.status_code == 200 and r.json()["matches"] == 8, r.text
-print("health:", r.json())
+assert r.status_code == 200 and r.json()["matches"] == 0, r.text
+print("health (empty schedule):", r.json())
 
-# seed login: anna's assignment is in the past, jip's in the future
-r = client.post("/api/login", json={"name": "anna de vries"})
-assert r.status_code == 200, r.text
-data = r.json()
-assert data["player"] == "Anna de Vries", data
-assert len(data["matches"]) == 1, data
-m = data["matches"][0]
-assert set(m.keys()) == {"mat", "start_time", "poule"}, m  # own data only, no club
-assert to_min(m["start_time"]) < now_min, m
-assert m["poule"], m
-print("seed login ok (past):", data["player"], m)
-
-r = client.post("/api/login", json={"name": "jip de groot"})
-assert r.status_code == 200, r.text
-m = r.json()["matches"][0]
-assert to_min(m["start_time"]) > now_min, m
-print("seed login ok (future):", m)
+# player lookup on an empty schedule -> 404
+r = client.post("/api/login", json={"name": "Anna de Vries"})
+assert r.status_code == 404, r.text
+print("empty schedule: player lookup -> 404 ok")
+main_module.login_failures.clear()  # reset the backoff this 404 started
 
 # login: unknown player -> 404
 r = client.post("/api/login", json={"name": "Nobody Here"})
@@ -63,7 +44,7 @@ print("unknown player -> 404 ok")
 # would otherwise block the (valid) logins in later tests
 main_module.login_failures.clear()
 
-# admin auth: upload/seed require a token
+# admin auth: admin endpoints require a token
 r = client.post("/api/admin/login", json={"username": "admin", "password": "wrong"})
 assert r.status_code == 401, r.text
 print("admin wrong password -> 401 ok")
@@ -80,7 +61,7 @@ assert r.status_code == 200, r.text
 print("case-insensitive username login ok")
 
 # tampered token -> 401
-r = client.post("/api/admin/seed", headers={"Authorization": f"Bearer {token[:-2]}xx"})
+r = client.get("/api/admin/users", headers={"Authorization": f"Bearer {token[:-2]}xx"})
 assert r.status_code == 401, r.text
 print("tampered token -> 401 ok")
 
@@ -91,7 +72,7 @@ expired = pyjwt.encode(
     {"sub": "admin", "exp": datetime.now(timezone.utc) - timedelta(hours=1)},
     TEST_JWT_SECRET, algorithm="HS256",
 )
-r = client.post("/api/admin/seed", headers={"Authorization": f"Bearer {expired}"})
+r = client.get("/api/admin/users", headers={"Authorization": f"Bearer {expired}"})
 assert r.status_code == 401, r.text
 print("expired token -> 401 ok")
 
@@ -100,13 +81,13 @@ manager_token = pyjwt.encode(
     {"sub": "mgr", "role": "manager", "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
     TEST_JWT_SECRET, algorithm="HS256",
 )
-r = client.post("/api/admin/seed", headers={"Authorization": f"Bearer {manager_token}"})
+r = client.get("/api/admin/users", headers={"Authorization": f"Bearer {manager_token}"})
 assert r.status_code == 403, r.text
 print("manager role on admin endpoint -> 403 ok")
 
-r = client.post("/api/admin/seed")
+r = client.get("/api/admin/users")
 assert r.status_code == 401, r.text
-print("seed without token -> 401 ok")
+print("admin endpoint without token -> 401 ok")
 
 
 def tournament_row(time, club, poule, first, last, mat):
@@ -137,7 +118,8 @@ r = client.post("/api/login", json={"name": "kees de boer"})
 assert r.status_code == 200, r.text
 data = r.json()
 m = data["matches"][0]
-assert data["player"] == "Kees de Boer", data
+assert set(m.keys()) == {"mat", "start_time", "poule"}, m  # own data only, no club
+assert data["player"] == "Kees de Boer", data  # case-insensitive match, canonical spelling
 assert m["mat"] == 2 and m["start_time"].endswith("T10:30:00") and m["poule"] == "A1-2", m
 print("post-upload login ok:", data["player"], m)
 
@@ -225,7 +207,7 @@ print("clubs endpoint ok")
 r = client.post("/api/admin/login", json={"username": "mgr1", "password": "managerpw123"})
 assert r.status_code == 200, r.text
 mgr_auth = {"Authorization": f"Bearer {r.json()['token']}"}
-r = client.post("/api/admin/seed", headers=mgr_auth)
+r = client.get("/api/admin/users", headers=mgr_auth)
 assert r.status_code == 403, r.text
 print("manager login ok, admin endpoints -> 403")
 
@@ -321,11 +303,6 @@ for i in range(5):
 r = client.post("/api/admin/login", json={"username": "admin", "password": "wrong"})
 assert r.status_code == 429, r.text
 print("rate limit -> 429 ok")
-
-# restore demo data
-r = client.post("/api/admin/seed", headers=AUTH)
-assert r.json()["matches"] == 8, r.text
-print("reseed ok")
 
 # prometheus metrics endpoint
 r = client.get("/metrics")
