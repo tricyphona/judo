@@ -207,12 +207,12 @@ tab focus.
 
 ## Production deployment (Hetzner VM + nginx + certbot)
 
-Target: `judo.lapoutre.dev` on a Hetzner VM. nginx serves the built frontend
+Target: `judo.example.org` (placeholder — replace with your own domain) on a Hetzner VM. nginx serves the built frontend
 statically and proxies `/api/*` and `/metrics` to uvicorn on `127.0.0.1:8000`.
 Ready-to-use configs: `deploy/nginx-judo.conf`, `deploy/judo.service`,
 `deploy/env.example`. The admin uploads the Excel themselves via `/admin`.
 
-1. **VM basics**: DNS A record `judo.lapoutre.dev` → VM IP. Firewall allows
+1. **VM basics**: DNS A record `judo.example.org` → VM IP. Firewall allows
    22, 80, 443 only. Create a `judo` service user and directories:
    ```bash
    sudo useradd --system --home /opt/judo --shell /usr/sbin/nologin judo
@@ -250,21 +250,27 @@ Ready-to-use configs: `deploy/nginx-judo.conf`, `deploy/judo.service`,
    sudo cp deploy/nginx-judo.conf /etc/nginx/sites-available/judo
    sudo ln -s /etc/nginx/sites-available/judo /etc/nginx/sites-enabled/judo
    sudo nginx -t && sudo systemctl reload nginx
-   sudo certbot --nginx -d judo.lapoutre.dev   # TLS + auto-renewal
+   sudo certbot --nginx -d judo.example.org   # TLS + auto-renewal
    ```
-6. **First login**: browse to `https://judo.lapoutre.dev/admin`, log in with the
+   The config ships with HSTS, `server_tokens off` and security headers
+   (repeated inside `location /assets/` — an nginx `add_header` inheritance
+   trap). After certbot splits the file into port-80/443 blocks, keep those
+   directives in the 443 block. `frontend/public/.well-known/security.txt`
+   is published at `/.well-known/security.txt`; refresh its `Expires` yearly.
+6. **First login**: browse to `https://judo.example.org/admin`, log in with the
    bootstrapped admin, create your users via **Manage users**, upload the Excel
    yourself. Then remove `ADMIN_PASSWORD` from `/etc/judo/env` and restart:
    `sudo systemctl restart judo`.
-7. **Home monitoring**: Prometheus scrapes `https://judo.lapoutre.dev/metrics`
+7. **Home monitoring**: Prometheus scrapes `https://judo.example.org/metrics`
    with header `x-prometheus-token: <PROMETHEUS_TOKEN>` (required in production):
    ```yaml
    - job_name: judo-backend
      scheme: https
+     http_headers:
+       x-prometheus-token:
+         secrets: ['<PROMETHEUS_TOKEN>']
      static_configs:
-       - targets: ['judo.lapoutre.dev']
-     headers:
-       x-prometheus-token: <PROMETHEUS_TOKEN>
+       - targets: ['judo.example.org']
    ```
 
 ## Tests
