@@ -95,6 +95,11 @@ button.ghost {
   margin: 0 0 1rem;
 }
 
+.ok {
+  color: #4ade80;
+  margin: 0.75rem 0 0;
+}
+
 .highlight .hi {
   margin: 0 0 0.5rem;
   color: #94a3b8;

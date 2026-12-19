@@ -140,6 +140,14 @@ curl -F "file=@backend/sample_schedule.xlsx" http://localhost:8000/api/admin/upl
 The upload replaces the current schedule. Each player has one assignment:
 start time, mat and class & poule.
 
+**Admin login required.** Uploading (and reseeding) needs a bearer token from
+`POST /api/admin/login` with the admin password. The password comes from the
+`ADMIN_PASSWORD` environment variable (dev default: `judo-admin` — change it!).
+In the frontend, use the **Admin login** link on the start page; the token is
+kept in `sessionStorage` for the browser session. The admin page lives at
+**`/admin`** (e.g. http://localhost:5173/admin); the player page stays at `/`. Team manager login (viewing
+their players) is planned but not implemented yet; judoka just use their name.
+
 ## API
 
 | Method | Path | Description |

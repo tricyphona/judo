@@ -1,6 +1,9 @@
 """In-process API test using FastAPI TestClient (no network needed)."""
 import io
+import os
 from datetime import datetime
+
+os.environ["ADMIN_PASSWORD"] = "testpw"  # must be set before importing main
 
 from fastapi.testclient import TestClient
 from openpyxl import Workbook
@@ -45,12 +48,32 @@ r = client.post("/api/login", json={"name": "Nobody Here"})
 assert r.status_code == 404, r.text
 print("unknown player -> 404 ok")
 
+# admin auth: upload/seed require a token
+r = client.post("/api/admin/login", json={"password": "wrong"})
+assert r.status_code == 401, r.text
+print("admin wrong password -> 401 ok")
+
+r = client.post("/api/admin/login", json={"password": "testpw"})
+assert r.status_code == 200, r.text
+token = r.json()["token"]
+AUTH = {"Authorization": f"Bearer {token}"}
+print("admin login ok")
+
+r = client.post("/api/admin/seed")
+assert r.status_code == 401, r.text
+print("seed without token -> 401 ok")
+
 
 def tournament_row(time, poule, first, last, mat):
     row = [None] * 7
     row[0], row[2], row[4], row[5], row[6] = time, poule, first, last, mat
     return row
 
+
+# upload without token -> 401
+r = client.post("/api/admin/upload", files={"file": ("sheet.xlsx", io.BytesIO(b"x"), "application/octet-stream")})
+assert r.status_code == 401, r.text
+print("upload without token -> 401 ok")
 
 # xlsx upload with the tournament layout: A time, C poule, E first, F last, G mat
 wb = Workbook()
@@ -61,7 +84,7 @@ ws.append(tournament_row("10:45", "B1-1", "Mies", "Til", 1))
 buf = io.BytesIO()
 wb.save(buf)
 buf.seek(0)
-r = client.post("/api/admin/upload", files={"file": ("sheet.xlsx", buf, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")})
+r = client.post("/api/admin/upload", files={"file": ("sheet.xlsx", buf, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}, headers=AUTH)
 assert r.status_code == 200 and r.json()["matches"] == 2, r.text
 print("xlsx upload ok:", r.json())
 
@@ -85,7 +108,7 @@ sh.write(2, 0, 0.5); sh.write(2, 2, "A1-1"); sh.write(2, 4, "Mies"); sh.write(2,
 buf = io.BytesIO()
 book.save(buf)
 buf.seek(0)
-r = client.post("/api/admin/upload", files={"file": ("sheet.xls", buf, "application/vnd.ms-excel")})
+r = client.post("/api/admin/upload", files={"file": ("sheet.xls", buf, "application/vnd.ms-excel")}, headers=AUTH)
 assert r.status_code == 200 and r.json()["matches"] == 2, r.text
 print("xls upload ok:", r.json())
 
@@ -100,12 +123,12 @@ assert m["mat"] == 1 and m["start_time"].endswith("T12:00:00"), m  # 0.5 serial 
 print("xls serial-time login ok:", m)
 
 # bad upload -> 400
-r = client.post("/api/admin/upload", files={"file": ("sheet.txt", b"hello", "text/plain")})
+r = client.post("/api/admin/upload", files={"file": ("sheet.txt", b"hello", "text/plain")}, headers=AUTH)
 assert r.status_code == 400, r.text
 print("bad file -> 400 ok")
 
 # restore demo data
-r = client.post("/api/admin/seed")
+r = client.post("/api/admin/seed", headers=AUTH)
 assert r.json()["matches"] == 8, r.text
 print("reseed ok")
 

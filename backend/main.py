@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import io
 import re
+import secrets
 from datetime import datetime, time, timedelta
 from time import perf_counter
 from typing import Optional
 
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile, Response
+from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile, Response
 from fastapi.middleware.cors import CORSMiddleware
 from openpyxl import load_workbook
 import xlrd
@@ -62,6 +63,33 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+# ------------------------------------------------------------- admin auth
+
+# Dev default; set ADMIN_PASSWORD in the environment for real use.
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "judo-admin")
+admin_tokens: set[str] = set()
+
+
+class AdminLoginRequest(BaseModel):
+    password: str
+
+
+def require_admin(request: Request) -> None:
+    auth = request.headers.get("authorization", "")
+    token = auth.removeprefix("Bearer ").strip()
+    if not token or token not in admin_tokens:
+        raise HTTPException(status_code=401, detail="Admin login required")
+
+
+@app.post("/api/admin/login")
+def admin_login(req: AdminLoginRequest):
+    if not secrets.compare_digest(req.password, ADMIN_PASSWORD):
+        raise HTTPException(status_code=401, detail="Wrong password")
+    token = secrets.token_hex(16)
+    admin_tokens.add(token)
+    return {"token": token}
 
 
 # ---------------------------------------------------------------- data store
@@ -209,7 +237,7 @@ def login(req: LoginRequest):
 
 
 @app.post("/api/admin/seed")
-def reseed():
+def reseed(_: None = Depends(require_admin)):
     _seed()
     return {"status": "ok", "matches": len(matches)}
 
@@ -250,7 +278,7 @@ def _read_rows(content: bytes, filename: str) -> list[list]:
 
 
 @app.post("/api/admin/upload")
-async def upload_sheet(file: UploadFile = File(...)):
+async def upload_sheet(file: UploadFile = File(...), _: None = Depends(require_admin)):
     """Admin uploads the tournament sheet (.xls or .xlsx) with fixed columns:
     A start time, C class & poule, E first name, F last name, G mat number.
     The player's name becomes "First Last". A header row is skipped when its

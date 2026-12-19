@@ -1,0 +1,32 @@
+// Thin fetch wrappers around the backend API. Each returns { status, data };
+// network failures throw, callers decide how to present errors.
+
+async function postJson(url, body, headers = {}) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  })
+  const data = await res.json().catch(() => ({}))
+  return { status: res.status, data }
+}
+
+export function playerLogin(name) {
+  return postJson('/api/login', { name })
+}
+
+export function adminLogin(password) {
+  return postJson('/api/admin/login', { password })
+}
+
+export async function uploadSchedule(file, token) {
+  const form = new FormData()
+  form.append('file', file)
+  const res = await fetch('/api/admin/upload', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: form,
+  })
+  const data = await res.json().catch(() => ({}))
+  return { status: res.status, data }
+}
