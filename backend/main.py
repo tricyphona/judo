@@ -15,6 +15,7 @@ from typing import Optional
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile, Response
 from fastapi.middleware.cors import CORSMiddleware
 from openpyxl import load_workbook
+import xlrd
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from pydantic import BaseModel
 import os
@@ -69,8 +70,9 @@ class Match(BaseModel):
     id: int
     mat: int
     start_time: datetime
-    player1: str
-    player2: str
+    player1: str  # full name: "First Last"
+    player2: str = ""  # unused in the tournament layout, kept for compatibility
+    poule: str = ""  # class & poule, e.g. "A1-2"
 
 
 # In-memory store; replaced wholesale on each admin upload.
@@ -80,24 +82,18 @@ matches: list[Match] = []
 def _seed() -> None:
     """Demo data so the app works before the admin uploads a sheet.
 
-    8 players, 5 matches each (20 total). Times are relative to now so a
-    tester immediately sees a passed (greyed), next (bold) and upcoming match.
+    8 players, one assignment each (start time, mat, class & poule).
+    Times are relative to now so a tester immediately sees a passed and an
+    upcoming assignment.
     """
     global matches
     players = [
         "Anna de Vries", "Sanne Jansen", "Peter Bakker", "Lars Mulder",
         "Emma Visser", "Daan Smit", "Fleur Hendriks", "Jip de Groot",
     ]
-    # 20 pairings; each player appears exactly 5 times.
-    pairings = (
-        [(players[i], players[(i + 3) % 8]) for i in range(8)]
-        + [(players[i], players[(i + 5) % 8]) for i in range(8)]
-        + [(players[0], players[1]), (players[2], players[3]),
-           (players[4], players[5]), (players[6], players[7])]
-    )
-    # Minutes from now: some in the past, some roughly now, rest in the future.
-    offsets = [-15, 0, 15, 30, 45, -15, 0, 2, 5, 7, 10,
-               12, 14, 15, 17, 19, 20, 22, 25, 45]
+    poules = ["A1-1", "A1-2", "B1-1", "B1-2", "A2-1", "B2-1", "C1-1", "A1-3"]
+    # Minutes from now: anna's is in the past, jip's in the future.
+    offsets = [-15, 0, 15, 30, 45, 60, 75, 90]
     now = datetime.now()
     end_of_day = now.replace(hour=23, minute=59, second=0, microsecond=0)
 
@@ -105,16 +101,16 @@ def _seed() -> None:
         # Clamp to 23:59 so times never wrap past midnight and stay sortable.
         t = min(now + timedelta(minutes=offset), end_of_day)
         return t
-    
+
     matches = [
         Match(
             id=i + 1,
             mat=(i % 3) + 1,
             start_time=at(off),
-            player1=p1,
-            player2=p2,
+            player1=name,
+            poule=poules[i],
         )
-        for i, ((p1, p2), off) in enumerate(zip(pairings, offsets))
+        for i, (name, off) in enumerate(zip(players, offsets))
     ]
 
 
@@ -140,31 +136,47 @@ def _find_player(name: str) -> Optional[str]:
 class PlayerMatch(BaseModel):
     mat: int
     start_time: datetime
+    poule: str = ""
 
 
 def _player_matches(player: str) -> list[PlayerMatch]:
     return sorted(
-        (PlayerMatch(mat=m.mat, start_time=m.start_time)
+        (PlayerMatch(mat=m.mat, start_time=m.start_time, poule=m.poule)
          for m in matches if player in (m.player1, m.player2)),
         key=lambda m: m.start_time,
     )
 
 
 def _parse_time(value) -> datetime:
-    if isinstance(value, time):
-        return datetime.combine(datetime.today(), value)
+    """Parse a start time from Excel into today's date + that time-of-day.
+
+    Handles datetime/time cells (xlrd/openpyxl may return the 1899/1900 epoch
+    date), Excel serial times (float fraction of a day) and "HH:MM" strings.
+    """
+    today = datetime.today().replace(hour=0, minute=0, second=0, microsecond=0)
     if isinstance(value, datetime):
-        return value
+        return today + timedelta(hours=value.hour, minutes=value.minute, seconds=value.second)
+    if isinstance(value, time):
+        return today + timedelta(hours=value.hour, minutes=value.minute, seconds=value.second)
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= float(value) < 1:
+        return today + timedelta(days=float(value))  # Excel serial time
     text = str(value).strip()
     for fmt in ("%H:%M", "%H:%M:%S"):
         try:
-            return datetime.strptime(text, fmt)
+            t = datetime.strptime(text, fmt)
+            return today + timedelta(hours=t.hour, minutes=t.minute, seconds=t.second)
         except ValueError:
             continue
     raise ValueError(f"cannot parse time: {value!r}")
 
 
 def _parse_mat(value) -> int:
+    if isinstance(value, bool) or value is None:
+        raise ValueError(f"cannot parse mat: {value!r}")
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
     text = str(value).strip()
     digits = re.sub(r"[^0-9]", "", text)
     if not digits:
@@ -202,66 +214,84 @@ def reseed():
     return {"status": "ok", "matches": len(matches)}
 
 
+# Tournament Excel layout (fixed column positions, 0-indexed):
+COL_TIME = 0   # A: Starttijd wedstrijd
+COL_POULE = 2  # C: Klasse - poule (e.g. "A1-2")
+COL_FIRST = 4  # E: First name
+COL_LAST = 5   # F: Lastname
+COL_MAT = 6    # G: mat number
+
+
+def _cell(row: list, idx: int):
+    return row[idx] if idx < len(row) else None
+
+
+def _read_rows(content: bytes, filename: str) -> list[list]:
+    """Read the first sheet of an .xls (xlrd) or .xlsx/.xlsm (openpyxl) file."""
+    if filename.lower().endswith(".xls"):
+        book = xlrd.open_workbook(file_contents=content)
+        sheet = book.sheet_by_index(0)
+        rows = []
+        for r in range(sheet.nrows):
+            row = []
+            for c in range(sheet.ncols):
+                cell = sheet.cell(r, c)
+                if cell.ctype == xlrd.XL_CELL_DATE:
+                    row.append(xlrd.xldate_as_datetime(cell.value, book.datemode))
+                elif cell.ctype == xlrd.XL_CELL_NUMBER:
+                    v = cell.value
+                    row.append(int(v) if float(v).is_integer() else v)
+                else:
+                    row.append(cell.value)
+            rows.append(row)
+        return rows
+    wb = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+    return [list(r) for r in wb.active.iter_rows(values_only=True)]
+
+
 @app.post("/api/admin/upload")
 async def upload_sheet(file: UploadFile = File(...)):
-    """Admin uploads an .xlsx with columns: player1, player2, mat, time.
-
-    Header names are matched case-insensitively and tolerate small variations
-    (e.g. 'Player 1', 'Mat', 'Start time', 'Tijd').
+    """Admin uploads the tournament sheet (.xls or .xlsx) with fixed columns:
+    A start time, C class & poule, E first name, F last name, G mat number.
+    The player's name becomes "First Last". A header row is skipped when its
+    time cell doesn't parse; any other bad row is rejected with 422.
     """
-    if not file.filename or not file.filename.lower().endswith((".xlsx", ".xlsm")):
-        raise HTTPException(status_code=400, detail="Upload an .xlsx file")
+    if not file.filename or not file.filename.lower().endswith((".xls", ".xlsx", ".xlsm")):
+        raise HTTPException(status_code=400, detail="Upload an .xls or .xlsx file")
 
     content = await file.read()
     try:
-        wb = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+        rows = _read_rows(content, file.filename)
     except Exception:
         raise HTTPException(status_code=400, detail="Could not read Excel file")
-
-    ws = wb.active
-    rows = list(ws.iter_rows(values_only=True))
     if not rows:
         raise HTTPException(status_code=400, detail="Excel file is empty")
 
-    headers = [str(c).strip().lower() if c is not None else "" for c in rows[0]]
-
-    def col(*keywords: str) -> Optional[int]:
-        for i, h in enumerate(headers):
-            if any(k in h for k in keywords):
-                return i
-        return None
-
-    c_p1 = col("player 1", "player1", "speler 1", "name 1", "naam 1")
-    c_p2 = col("player 2", "player2", "speler 2", "name 2", "naam 2", "opponent")
-    c_mat = col("mat")
-    c_time = col("time", "tijd", "start")
-    if c_p1 is None or c_mat is None or c_time is None:
-        raise HTTPException(
-            status_code=400,
-            detail="Need columns for player 1, mat and time (player 2 optional)",
-        )
-
     global matches
     new_matches: list[Match] = []
-    for row in rows[1:]:
-        if row is None or all(c is None or str(c).strip() == "" for c in row):
+    for i, row in enumerate(rows):
+        if not row or all(c is None or str(c).strip() == "" for c in row):
+            continue
+        first = str(_cell(row, COL_FIRST) or "").strip()
+        last = str(_cell(row, COL_LAST) or "").strip()
+        name = f"{first} {last}".strip()
+        if not name:
             continue
         try:
-            p1 = str(row[c_p1]).strip()
-            p2 = str(row[c_p2]).strip() if c_p2 is not None and row[c_p2] else "TBD"
-            mat = _parse_mat(row[c_mat])
-            start = _parse_time(row[c_time])
-        except (ValueError, IndexError) as exc:
-            raise HTTPException(status_code=422, detail=f"Bad row {row!r}: {exc}")
-        if not p1:
-            continue
+            start = _parse_time(_cell(row, COL_TIME))
+            mat = _parse_mat(_cell(row, COL_MAT))
+        except ValueError as exc:
+            if i == 0:
+                continue  # header row
+            raise HTTPException(status_code=422, detail=f"Bad row {i + 1}: {exc}")
+        poule = str(_cell(row, COL_POULE) or "").strip()
         new_matches.append(Match(
             id=len(new_matches) + 1, mat=mat, start_time=start,
-            player1=p1, player2=p2,
+            player1=name, poule=poule,
         ))
 
     if not new_matches:
-        raise HTTPException(status_code=400, detail="No match rows found in sheet")
+        raise HTTPException(status_code=400, detail="No player rows found in sheet")
 
     matches = new_matches
     return {"status": "ok", "matches": len(matches)}

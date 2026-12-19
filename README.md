@@ -88,7 +88,7 @@ Go to **http://localhost:5173** in a browser and log in with a demo name, e.g. `
 curl -F "file=@backend/sample_schedule.xlsx" http://localhost:8000/api/admin/upload
 ```
 
-or upload any `.xlsx` with columns `Player 1, Player 2, Mat, Start time` via the upload form at **http://localhost:8000/docs** (POST `/api/admin/upload` → "Try it out").
+or upload any `.xls`/`.xlsx` via the upload form at **http://localhost:8000/docs** (POST `/api/admin/upload` → "Try it out").
 
 **Troubleshooting**
 
@@ -121,12 +121,15 @@ Open http://localhost:5173 and log in with a name, e.g. `Anna de Vries`
 
 ## Admin: upload the schedule
 
-`POST /api/admin/upload` with an `.xlsx` file (multipart form field `file`).
-First sheet, header row with columns (matched case-insensitively):
+`POST /api/admin/upload` with an `.xls` or `.xlsx` file (multipart form field `file`).
+First sheet, fixed column positions (a header row is skipped automatically):
 
-| Player 1 | Player 2 | Mat | Start time |
-|---|---|---|---|
-| Anna de Vries | Sanne Jansen | 1 | 09:00 |
+| A: Starttijd | C: Klasse - poule | E: First name | F: Lastname | G: Mat |
+|---|---|---|---|---|
+| 09:00 | A1-1 | Anna | de Vries | 1 |
+
+The player's name becomes `First Last`. Times may be `09:00`, `09:00:00` or
+Excel time cells; mats may be `1` or `Mat 1`.
 
 See `backend/sample_schedule.xlsx` for a ready-to-upload example:
 
@@ -134,8 +137,8 @@ See `backend/sample_schedule.xlsx` for a ready-to-upload example:
 curl -F "file=@backend/sample_schedule.xlsx" http://localhost:8000/api/admin/upload
 ```
 
-The upload replaces the current schedule. `Mat` may be `1` or `Mat 1`; times
-like `09:00` or `09:00:00` are accepted.
+The upload replaces the current schedule. Each player has one assignment:
+start time, mat and class & poule.
 
 ## API
 

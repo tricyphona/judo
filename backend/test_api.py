@@ -9,60 +9,95 @@ from main import app
 
 client = TestClient(app)
 
-# health + seed data: 20 matches, 8 players, 5 matches each, times relative to now
-r = client.get("/api/health")
-assert r.status_code == 200 and r.json()["matches"] == 20, r.text
-print("health:", r.json())
-
-r = client.post("/api/login", json={"name": "anna de vries"})
-assert r.status_code == 200, r.text
-seed_login = r.json()
-assert len(seed_login["matches"]) == 5, seed_login
 
 def to_min(t):
     dt = datetime.fromisoformat(t)
     return dt.hour * 60 + dt.minute
 
-now_min = datetime.now().hour * 60 + datetime.now().minute
-times = [to_min(m["start_time"]) for m in seed_login["matches"]]
-assert min(times) < now_min < max(times), "seed should span past and future times"
-print("seed login ok: 5 matches, spans past/future")
 
-# login: case-insensitive name match, 5 matches sorted by time
+now_min = datetime.now().hour * 60 + datetime.now().minute
+
+# health + seed: 8 players, one assignment each (time, mat, poule)
+r = client.get("/api/health")
+assert r.status_code == 200 and r.json()["matches"] == 8, r.text
+print("health:", r.json())
+
+# seed login: anna's assignment is in the past, jip's in the future
 r = client.post("/api/login", json={"name": "anna de vries"})
 assert r.status_code == 200, r.text
 data = r.json()
 assert data["player"] == "Anna de Vries", data
-assert len(data["matches"]) == 5, data
-# privacy: login response bevat alleen mat + start_time, geen namen van anderen
-assert all(set(m.keys()) == {"mat", "start_time"} for m in data["matches"]), data
-starts = [m["start_time"] for m in data["matches"]]
-assert starts == sorted(starts), starts
-print("login ok:", data["player"], [(m["mat"], m["start_time"]) for m in data["matches"]])
+assert len(data["matches"]) == 1, data
+m = data["matches"][0]
+assert set(m.keys()) == {"mat", "start_time", "poule"}, m  # no other players' names
+assert to_min(m["start_time"]) < now_min, m
+assert m["poule"], m
+print("seed login ok (past):", data["player"], m)
+
+r = client.post("/api/login", json={"name": "jip de groot"})
+assert r.status_code == 200, r.text
+m = r.json()["matches"][0]
+assert to_min(m["start_time"]) > now_min, m
+print("seed login ok (future):", m)
 
 # login: unknown player -> 404
 r = client.post("/api/login", json={"name": "Nobody Here"})
 assert r.status_code == 404, r.text
 print("unknown player -> 404 ok")
 
-# excel upload replaces the store
+
+def tournament_row(time, poule, first, last, mat):
+    row = [None] * 7
+    row[0], row[2], row[4], row[5], row[6] = time, poule, first, last, mat
+    return row
+
+
+# xlsx upload with the tournament layout: A time, C poule, E first, F last, G mat
 wb = Workbook()
 ws = wb.active
-ws.append(["Player 1", "Player 2", "Mat", "Start time"])
-ws.append(["Kees de Boer", "Piet Post", 2, "10:30"])
-ws.append(["Mies Til", "Anna de Vries", 1, "10:45"])
+ws.append(["Starttijd wedstrijd", None, "Klasse - poule", None, "First name", "Lastname", "Mat"])
+ws.append(tournament_row("10:30", "A1-2", "Kees", "de Boer", 2))
+ws.append(tournament_row("10:45", "B1-1", "Mies", "Til", 1))
 buf = io.BytesIO()
 wb.save(buf)
 buf.seek(0)
 r = client.post("/api/admin/upload", files={"file": ("sheet.xlsx", buf, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")})
 assert r.status_code == 200 and r.json()["matches"] == 2, r.text
-print("upload ok:", r.json())
+print("xlsx upload ok:", r.json())
 
 r = client.post("/api/login", json={"name": "kees de boer"})
 assert r.status_code == 200, r.text
 data = r.json()
-assert data["matches"][0]["mat"] == 2 and data["matches"][0]["start_time"].endswith("T10:30:00"), data
-print("post-upload login ok:", data["player"], data["matches"])
+m = data["matches"][0]
+assert data["player"] == "Kees de Boer", data
+assert m["mat"] == 2 and m["start_time"].endswith("T10:30:00") and m["poule"] == "A1-2", m
+print("post-upload login ok:", data["player"], m)
+
+# xls upload (old Excel format, via xlrd) incl. an Excel serial time (0.5 = 12:00)
+import xlwt
+
+book = xlwt.Workbook()
+sh = book.add_sheet("Sheet1")
+for c, h in enumerate(["Starttijd wedstrijd", "", "Klasse - poule", "", "First name", "Lastname", "Mat"]):
+    sh.write(0, c, h)
+sh.write(1, 0, "11:00"); sh.write(1, 2, "C2-1"); sh.write(1, 4, "Piet"); sh.write(1, 5, "Post"); sh.write(1, 6, 3)
+sh.write(2, 0, 0.5); sh.write(2, 2, "A1-1"); sh.write(2, 4, "Mies"); sh.write(2, 5, "Til"); sh.write(2, 6, 1)
+buf = io.BytesIO()
+book.save(buf)
+buf.seek(0)
+r = client.post("/api/admin/upload", files={"file": ("sheet.xls", buf, "application/vnd.ms-excel")})
+assert r.status_code == 200 and r.json()["matches"] == 2, r.text
+print("xls upload ok:", r.json())
+
+r = client.post("/api/login", json={"name": "piet post"})
+m = r.json()["matches"][0]
+assert m["mat"] == 3 and m["poule"] == "C2-1" and m["start_time"].endswith("T11:00:00"), m
+print("xls string-time login ok:", m)
+
+r = client.post("/api/login", json={"name": "mies til"})
+m = r.json()["matches"][0]
+assert m["mat"] == 1 and m["start_time"].endswith("T12:00:00"), m  # 0.5 serial = 12:00
+print("xls serial-time login ok:", m)
 
 # bad upload -> 400
 r = client.post("/api/admin/upload", files={"file": ("sheet.txt", b"hello", "text/plain")})
@@ -71,7 +106,7 @@ print("bad file -> 400 ok")
 
 # restore demo data
 r = client.post("/api/admin/seed")
-assert r.json()["matches"] == 20, r.text
+assert r.json()["matches"] == 8, r.text
 print("reseed ok")
 
 # prometheus metrics endpoint
