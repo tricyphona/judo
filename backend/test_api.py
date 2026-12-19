@@ -1,9 +1,15 @@
 """In-process API test using FastAPI TestClient (no network needed)."""
 import io
 import os
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
-os.environ["ADMIN_PASSWORD"] = "testpw"  # must be set before importing main
+# Auth env must be set before importing main: password as Argon2id hash,
+# stable JWT secret so we can craft expired/tampered tokens in the test.
+from pwdlib import PasswordHash
+
+os.environ["ADMIN_PASSWORD_HASH"] = PasswordHash.recommended().hash("testpw")
+TEST_JWT_SECRET = "test-secret-0123456789abcdef0123456789abcdef"
+os.environ["JWT_SECRET"] = TEST_JWT_SECRET
 
 from fastapi.testclient import TestClient
 from openpyxl import Workbook
@@ -58,6 +64,22 @@ assert r.status_code == 200, r.text
 token = r.json()["token"]
 AUTH = {"Authorization": f"Bearer {token}"}
 print("admin login ok")
+
+# tampered token -> 401
+r = client.post("/api/admin/seed", headers={"Authorization": f"Bearer {token[:-2]}xx"})
+assert r.status_code == 401, r.text
+print("tampered token -> 401 ok")
+
+# expired token -> 401
+import jwt as pyjwt
+
+expired = pyjwt.encode(
+    {"sub": "admin", "exp": datetime.now(timezone.utc) - timedelta(hours=1)},
+    TEST_JWT_SECRET, algorithm="HS256",
+)
+r = client.post("/api/admin/seed", headers={"Authorization": f"Bearer {expired}"})
+assert r.status_code == 401, r.text
+print("expired token -> 401 ok")
 
 r = client.post("/api/admin/seed")
 assert r.status_code == 401, r.text
@@ -126,6 +148,14 @@ print("xls serial-time login ok:", m)
 r = client.post("/api/admin/upload", files={"file": ("sheet.txt", b"hello", "text/plain")}, headers=AUTH)
 assert r.status_code == 400, r.text
 print("bad file -> 400 ok")
+
+# rate limiting: 5 failed logins allowed, the 6th within 5 min -> 429
+for i in range(5):
+    r = client.post("/api/admin/login", json={"password": "wrong"})
+    assert r.status_code == 401, f"attempt {i + 1}: {r.text}"
+r = client.post("/api/admin/login", json={"password": "wrong"})
+assert r.status_code == 429, r.text
+print("rate limit -> 429 ok")
 
 # restore demo data
 r = client.post("/api/admin/seed", headers=AUTH)

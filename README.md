@@ -141,12 +141,21 @@ The upload replaces the current schedule. Each player has one assignment:
 start time, mat and class & poule.
 
 **Admin login required.** Uploading (and reseeding) needs a bearer token from
-`POST /api/admin/login` with the admin password. The password comes from the
-`ADMIN_PASSWORD` environment variable (dev default: `judo-admin` — change it!).
-In the frontend, use the **Admin login** link on the start page; the token is
-kept in `sessionStorage` for the browser session. The admin page lives at
-**`/admin`** (e.g. http://localhost:5173/admin); the player page stays at `/`. Team manager login (viewing
-their players) is planned but not implemented yet; judoka just use their name.
+`POST /api/admin/login` with the admin password. Auth is production-style:
+
+- Passwords are stored as **Argon2id hashes** (salt included), never plaintext.
+  Generate one with `backend/hash_password.py` and put it in the
+  `ADMIN_PASSWORD_HASH` environment variable. Dev fallback: the well-known
+  password `judo-admin` (hashed at startup) — change it for real use.
+- Sessions are **JWTs (HS256) with a 12 h expiry**, signed with `JWT_SECRET`.
+  Dev default: a random secret per boot (tokens invalidate on restart); set a
+  stable random `JWT_SECRET` in production.
+- Login is **rate-limited**: 5 failed attempts per 5 minutes per IP, then 429.
+
+In the frontend, the admin page lives at **`/admin`** (e.g. http://localhost:5173/admin);
+the player page stays at `/`. The token is kept in `sessionStorage` for the
+browser session. Team manager login (viewing their players) is planned but not
+implemented yet; judoka just use their name.
 
 ## API
 

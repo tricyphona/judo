@@ -9,7 +9,7 @@ from __future__ import annotations
 import io
 import re
 import secrets
-from datetime import datetime, time, timedelta
+from datetime import datetime, time, timedelta, timezone
 from time import perf_counter
 from typing import Optional
 
@@ -17,8 +17,10 @@ from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile, 
 from fastapi.middleware.cors import CORSMiddleware
 from openpyxl import load_workbook
 import xlrd
+import jwt
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from pydantic import BaseModel
+from pwdlib import PasswordHash
 import os
 
 app = FastAPI(title="Judo Tournament Mats")
@@ -66,10 +68,25 @@ app.add_middleware(
 
 
 # ------------------------------------------------------------- admin auth
+#
+# Passwords are stored as Argon2id hashes (salt embedded in the hash string),
+# never plaintext. Sessions are HS256 JWTs with a 12 h expiry, signed with
+# JWT_SECRET. Login is rate-limited per client IP.
 
-# Dev default; set ADMIN_PASSWORD in the environment for real use.
-ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "judo-admin")
-admin_tokens: set[str] = set()
+password_hasher = PasswordHash.recommended()  # Argon2id
+
+DEV_ADMIN_PASSWORD = "judo-admin"  # only used when ADMIN_PASSWORD_HASH is unset
+ADMIN_PASSWORD_HASH = os.getenv("ADMIN_PASSWORD_HASH") or password_hasher.hash(DEV_ADMIN_PASSWORD)
+
+# Dev default: random per boot (tokens invalidate on restart). Set JWT_SECRET
+# to a stable random value in production so tokens survive restarts.
+JWT_SECRET = os.getenv("JWT_SECRET") or secrets.token_hex(32)
+TOKEN_TTL = timedelta(hours=12)
+
+# Rate limiting: max 5 failed logins per 5 minutes per client IP.
+LOGIN_MAX_ATTEMPTS = 5
+LOGIN_WINDOW_SEC = 300
+login_failures: dict[str, list[float]] = {}
 
 
 class AdminLoginRequest(BaseModel):
@@ -79,16 +96,31 @@ class AdminLoginRequest(BaseModel):
 def require_admin(request: Request) -> None:
     auth = request.headers.get("authorization", "")
     token = auth.removeprefix("Bearer ").strip()
-    if not token or token not in admin_tokens:
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=401, detail="Admin login required")
+    if payload.get("sub") != "admin":
         raise HTTPException(status_code=401, detail="Admin login required")
 
 
 @app.post("/api/admin/login")
-def admin_login(req: AdminLoginRequest):
-    if not secrets.compare_digest(req.password, ADMIN_PASSWORD):
+def admin_login(req: AdminLoginRequest, request: Request):
+    ip = request.client.host if request.client else "unknown"
+    now = perf_counter()
+    failures = [t for t in login_failures.get(ip, []) if now - t < LOGIN_WINDOW_SEC]
+    if len(failures) >= LOGIN_MAX_ATTEMPTS:
+        raise HTTPException(status_code=429, detail="Too many attempts. Try again in a few minutes.")
+    if not password_hasher.verify(req.password, ADMIN_PASSWORD_HASH):
+        login_failures[ip] = failures + [now]
         raise HTTPException(status_code=401, detail="Wrong password")
-    token = secrets.token_hex(16)
-    admin_tokens.add(token)
+    login_failures.pop(ip, None)
+    now_dt = datetime.now(timezone.utc)
+    token = jwt.encode(
+        {"sub": "admin", "iat": now_dt, "exp": now_dt + TOKEN_TTL},
+        JWT_SECRET,
+        algorithm="HS256",
+    )
     return {"token": token}
 
 
