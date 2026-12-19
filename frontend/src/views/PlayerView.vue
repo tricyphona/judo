@@ -113,6 +113,7 @@ const visibleMyMatches = computed(() =>
       <template v-if="nextMatch">
         <p class="big">You are expected at <strong>mat {{ nextMatch.mat }}</strong></p>
         <p class="time">at <strong>{{ fmtTime(nextMatch) }}</strong></p>
+        <p v-if="nextMatch.poule" class="vs">Poule {{ nextMatch.poule }}</p>
       </template>
       <p v-else-if="myMatches.length">All your matches have passed. Good job today!</p>
       <p v-else-if="!error">No matches scheduled for you yet.</p>
@@ -132,6 +133,7 @@ const visibleMyMatches = computed(() =>
         >
           <span class="mat">Mat {{ m.mat }}</span>
           <span class="when">{{ fmtTime(m) }}</span>
+          <span v-if="m.poule" class="opp">{{ m.poule }}</span>
         </li>
       </ul>
     </div>

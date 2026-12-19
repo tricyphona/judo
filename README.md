@@ -156,7 +156,11 @@ start time, mat and class & poule.
 - Sessions are **JWTs (HS256) with a 12 h expiry** carrying `sub` + `role`,
   signed with `JWT_SECRET`. Dev default: a random secret per boot; set a stable
   random `JWT_SECRET` in production. Admin endpoints require `role == "admin"`.
-- Login is **rate-limited**: 5 failed attempts per 5 minutes per IP, then 429.
+- Login is **rate-limited on all login endpoints** (player name lookup, admin,
+  manager): failed attempts per IP in a sliding 5-minute window — 10 for player
+  lookups, 5 for staff logins — then 429. Successful logins clear the counter,
+  so legitimate use (including the player page's 30 s poll) is never blocked;
+  only guessing/enumeration is slowed.
 - **Change password**: logged-in users can change their own password on the
   `/admin` page (`POST /api/admin/password`, requires the current password,
   min. 8 characters); the new hash is stored in SQLite. Existing JWTs stay
@@ -179,7 +183,7 @@ tab focus.
 | Method | Path | Description |
 |---|---|---|
 | GET | `/api/health` | service status |
-| POST | `/api/login` | body `{"name": "..."}` → player + eigen wedstrijden (alleen mat + tijd; 404 bij onbekende naam, case-insensitive) |
+| POST | `/api/login` | body `{"name": "..."}` → player + eigen wedstrijden (alleen mat + tijd + poule, geen club; 404 bij onbekende naam, case-insensitive; rate-limited) |
 | POST | `/api/admin/upload` | upload `.xls`/`.xlsx` schedule (admin) |
 | POST | `/api/admin/seed` | restore demo data (admin) |
 | POST | `/api/admin/login` | `{username, password}` → JWT (admin or manager) |

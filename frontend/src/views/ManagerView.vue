@@ -23,6 +23,12 @@ const sortDir = ref(1)
 const matFilter = ref(0)
 const search = ref('')
 const showControls = ref(false)
+const hidePassed = ref(localStorage.getItem('judo_mgr_hide_passed') === '1')
+
+function toggleHidePassed() {
+  hidePassed.value = !hidePassed.value
+  localStorage.setItem('judo_mgr_hide_passed', hidePassed.value ? '1' : '0')
+}
 
 async function login() {
   busy.value = true
@@ -108,6 +114,7 @@ const visiblePlayers = computed(() => {
   } else if (matFilter.value) {
     list = list.filter((p) => p.mat === matFilter.value)
   }
+  if (hidePassed.value) list = list.filter((p) => !isPassed(p))
   const key =
     sortBy.value === 'mat'
       ? (p) => [p.mat, matchMinutes(p)]
@@ -180,6 +187,9 @@ function toggleSort(key) {
           </button>
         </div>
       </div>
+      <button class="mini-toggle" @click="toggleHidePassed">
+        {{ hidePassed ? 'Toon gespeelde wedstrijden' : 'Verberg gespeelde wedstrijden' }}
+      </button>
       <ul class="match-list">
         <li v-for="p in visiblePlayers" :key="p.name" :class="{ passed: isPassed(p) }">
           <span class="mat">Mat {{ p.mat }}</span>

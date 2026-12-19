@@ -42,7 +42,7 @@ data = r.json()
 assert data["player"] == "Anna de Vries", data
 assert len(data["matches"]) == 1, data
 m = data["matches"][0]
-assert set(m.keys()) == {"mat", "start_time", "poule", "club"}, m  # own data only
+assert set(m.keys()) == {"mat", "start_time", "poule"}, m  # own data only, no club
 assert to_min(m["start_time"]) < now_min, m
 assert m["poule"], m
 print("seed login ok (past):", data["player"], m)
@@ -133,7 +133,7 @@ assert r.status_code == 200, r.text
 data = r.json()
 m = data["matches"][0]
 assert data["player"] == "Kees de Boer", data
-assert m["mat"] == 2 and m["start_time"].endswith("T10:30:00") and m["poule"] == "A1-2" and m["club"] == "AV Helvetica", m
+assert m["mat"] == 2 and m["start_time"].endswith("T10:30:00") and m["poule"] == "A1-2", m
 print("post-upload login ok:", data["player"], m)
 
 # xls upload (old Excel format, via xlrd) incl. an Excel serial time (0.5 = 12:00)
@@ -154,7 +154,7 @@ print("xls upload ok:", r.json())
 
 r = client.post("/api/login", json={"name": "piet post"})
 m = r.json()["matches"][0]
-assert m["mat"] == 3 and m["poule"] == "C2-1" and m["club"] == "Judo Vermeend" and m["start_time"].endswith("T11:00:00"), m
+assert m["mat"] == 3 and m["poule"] == "C2-1" and m["start_time"].endswith("T11:00:00"), m
 print("xls string-time login ok:", m)
 
 r = client.post("/api/login", json={"name": "mies til"})
@@ -242,6 +242,14 @@ assert all(u["username"] != "mgr1" for u in r.json()["users"]), r.text
 r = client.get("/api/manager/players", headers=mgr_auth)
 assert r.status_code == 401, r.text  # deleted user's token no longer works
 print("account deletion ok")
+
+# player login rate limit: 10 failed name lookups allowed, 11th -> 429
+for i in range(10):
+    r = client.post("/api/login", json={"name": f"Unknown Person {i}"})
+    assert r.status_code == 404, f"attempt {i + 1}: {r.text}"
+r = client.post("/api/login", json={"name": "Unknown Person 11"})
+assert r.status_code == 429, r.text
+print("player login rate limit -> 429 ok")
 
 # rate limiting: 5 failed logins allowed, the 6th within 5 min -> 429
 for i in range(5):

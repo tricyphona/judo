@@ -82,13 +82,33 @@ init_db()  # create schema + bootstrap first admin on an empty DB
 JWT_SECRET = os.getenv("JWT_SECRET") or secrets.token_hex(32)
 TOKEN_TTL = timedelta(hours=12)
 
-# Rate limiting: max 5 failed logins per 5 minutes per client IP.
-LOGIN_MAX_ATTEMPTS = 5
+# Rate limiting on all login endpoints: failed attempts per key (endpoint +
+# client IP) within a sliding window. Successful logins clear the counter, so
+# legitimate use — including the player page's 30 s poll — is never blocked;
+# only guessing/enumeration is slowed down.
 LOGIN_WINDOW_SEC = 300
+STAFF_LOGIN_MAX_ATTEMPTS = 5   # admin + manager login
+PLAYER_LOGIN_MAX_ATTEMPTS = 10  # player name lookup (unknown names count)
 login_failures: dict[str, list[float]] = {}
 
 
-class LoginRequest(BaseModel):
+def _check_rate(key: str, limit: int) -> tuple[float, list[float]]:
+    now = perf_counter()
+    failures = [t for t in login_failures.get(key, []) if now - t < LOGIN_WINDOW_SEC]
+    if len(failures) >= limit:
+        raise HTTPException(status_code=429, detail="Too many attempts. Try again in a few minutes.")
+    return now, failures
+
+
+def _record_failure(key: str, now: float, failures: list[float]) -> None:
+    login_failures[key] = failures + [now]
+
+
+def _clear_failures(key: str) -> None:
+    login_failures.pop(key, None)
+
+
+class StaffLoginRequest(BaseModel):
     username: str
     password: str
 
@@ -149,22 +169,19 @@ def _issue_token(user) -> str:
 
 
 @app.post("/api/admin/login")
-def admin_login(req: LoginRequest, request: Request):
-    ip = request.client.host if request.client else "unknown"
-    now = perf_counter()
-    failures = [t for t in login_failures.get(ip, []) if now - t < LOGIN_WINDOW_SEC]
-    if len(failures) >= LOGIN_MAX_ATTEMPTS:
-        raise HTTPException(status_code=429, detail="Too many attempts. Try again in a few minutes.")
+def admin_login(req: StaffLoginRequest, request: Request):
+    key = f"staff:{request.client.host if request.client else 'unknown'}"
+    now, failures = _check_rate(key, STAFF_LOGIN_MAX_ATTEMPTS)
     user = verify_user(req.username, req.password)
     if user is None:
-        login_failures[ip] = failures + [now]
+        _record_failure(key, now, failures)
         raise HTTPException(status_code=401, detail="Wrong username or password")
-    login_failures.pop(ip, None)
+    _clear_failures(key)
     return {"token": _issue_token(user)}
 
 
 @app.post("/api/manager/login")
-def manager_login(req: LoginRequest, request: Request):
+def manager_login(req: StaffLoginRequest, request: Request):
     """Same credential check as admin login; the JWT carries the user's role."""
     return admin_login(req, request)
 
@@ -310,12 +327,13 @@ class PlayerMatch(BaseModel):
     mat: int
     start_time: datetime
     poule: str = ""
-    club: str = ""
 
 
 def _player_matches(player: str) -> list[PlayerMatch]:
+    # Note: club is deliberately NOT exposed here — the public player lookup
+    # must not reveal club membership. It stays internal for manager matching.
     return sorted(
-        (PlayerMatch(mat=m.mat, start_time=m.start_time, poule=m.poule, club=m.club)
+        (PlayerMatch(mat=m.mat, start_time=m.start_time, poule=m.poule)
          for m in matches if player in (m.player1, m.player2)),
         key=lambda m: m.start_time,
     )
@@ -360,7 +378,7 @@ def _parse_mat(value) -> int:
 
 # ------------------------------------------------------------------ endpoints
 
-class LoginRequest(BaseModel):
+class PlayerLoginRequest(BaseModel):
     name: str
 
 
@@ -375,10 +393,14 @@ def health():
 
 
 @app.post("/api/login", response_model=LoginResponse)
-def login(req: LoginRequest):
+def login(req: PlayerLoginRequest, request: Request):
+    key = f"player:{request.client.host if request.client else 'unknown'}"
+    now, failures = _check_rate(key, PLAYER_LOGIN_MAX_ATTEMPTS)
     player = _find_player(req.name)
     if player is None:
+        _record_failure(key, now, failures)
         raise HTTPException(status_code=404, detail="Player not found")
+    _clear_failures(key)
     return LoginResponse(player=player, matches=_player_matches(player))
 
 
