@@ -11,6 +11,15 @@ os.environ["ADMIN_PASSWORD_HASH"] = PasswordHash.recommended().hash("testpw")
 TEST_JWT_SECRET = "test-secret-0123456789abcdef0123456789abcdef"
 os.environ["JWT_SECRET"] = TEST_JWT_SECRET
 
+# Password changes persist to a hash file; point it at a temp file so tests
+# never touch the real one.
+import tempfile
+
+TEST_HASH_FILE = os.path.join(tempfile.gettempdir(), "judo_test_admin_password_hash")
+if os.path.exists(TEST_HASH_FILE):
+    os.remove(TEST_HASH_FILE)
+os.environ["ADMIN_HASH_FILE"] = TEST_HASH_FILE
+
 from fastapi.testclient import TestClient
 from openpyxl import Workbook
 
@@ -148,6 +157,26 @@ print("xls serial-time login ok:", m)
 r = client.post("/api/admin/upload", files={"file": ("sheet.txt", b"hello", "text/plain")}, headers=AUTH)
 assert r.status_code == 400, r.text
 print("bad file -> 400 ok")
+
+# change password: requires auth, correct current password, min length
+r = client.post("/api/admin/password", json={"current_password": "testpw", "new_password": "newsecret123"})
+assert r.status_code == 401, r.text
+r = client.post("/api/admin/password", headers=AUTH, json={"current_password": "wrong", "new_password": "newsecret123"})
+assert r.status_code == 400, r.text
+r = client.post("/api/admin/password", headers=AUTH, json={"current_password": "testpw", "new_password": "short"})
+assert r.status_code == 422, r.text
+r = client.post("/api/admin/password", headers=AUTH, json={"current_password": "testpw", "new_password": "newsecret123"})
+assert r.status_code == 200, r.text
+print("change password ok")
+
+# old password no longer works, new one does
+r = client.post("/api/admin/login", json={"password": "testpw"})
+assert r.status_code == 401, r.text
+r = client.post("/api/admin/login", json={"password": "newsecret123"})
+assert r.status_code == 200, r.text
+token = r.json()["token"]
+AUTH = {"Authorization": f"Bearer {token}"}
+print("login with new password ok")
 
 # rate limiting: 5 failed logins allowed, the 6th within 5 min -> 429
 for i in range(5):

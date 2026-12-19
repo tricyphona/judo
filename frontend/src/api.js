@@ -30,3 +30,11 @@ export async function uploadSchedule(file, token) {
   const data = await res.json().catch(() => ({}))
   return { status: res.status, data }
 }
+
+export function changeAdminPassword(currentPassword, newPassword, token) {
+  return postJson(
+    '/api/admin/password',
+    { current_password: currentPassword, new_password: newPassword },
+    { Authorization: `Bearer ${token}` },
+  )
+}

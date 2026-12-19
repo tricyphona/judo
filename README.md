@@ -152,6 +152,11 @@ start time, mat and class & poule.
   Dev default: a random secret per boot (tokens invalidate on restart); set a
   stable random `JWT_SECRET` in production.
 - Login is **rate-limited**: 5 failed attempts per 5 minutes per IP, then 429.
+- **Change password**: logged-in admins can change their password on the
+  `/admin` page (`POST /api/admin/password`, requires the current password,
+  min. 8 characters). The new hash is persisted to `backend/.admin_password_hash`
+  (gitignored, path overridable via `ADMIN_HASH_FILE`) and wins over the env var
+  on subsequent starts. Existing JWTs stay valid until their 12 h expiry.
 
 In the frontend, the admin page lives at **`/admin`** (e.g. http://localhost:5173/admin);
 the player page stays at `/`. The token is kept in `sessionStorage` for the

@@ -10,6 +10,7 @@ import io
 import re
 import secrets
 from datetime import datetime, time, timedelta, timezone
+from pathlib import Path
 from time import perf_counter
 from typing import Optional
 
@@ -75,8 +76,23 @@ app.add_middleware(
 
 password_hasher = PasswordHash.recommended()  # Argon2id
 
-DEV_ADMIN_PASSWORD = "judo-admin"  # only used when ADMIN_PASSWORD_HASH is unset
-ADMIN_PASSWORD_HASH = os.getenv("ADMIN_PASSWORD_HASH") or password_hasher.hash(DEV_ADMIN_PASSWORD)
+DEV_ADMIN_PASSWORD = "judo-admin"  # only used when no hash is configured
+
+# Current password hash: local file wins (set by "change password"), then the
+# ADMIN_PASSWORD_HASH env var, then the dev fallback. The file path is
+# configurable so tests can use a temporary file.
+PASSWORD_HASH_FILE = Path(
+    os.getenv("ADMIN_HASH_FILE", str(Path(__file__).parent / ".admin_password_hash"))
+)
+
+
+def _load_password_hash() -> str:
+    if PASSWORD_HASH_FILE.exists():
+        return PASSWORD_HASH_FILE.read_text().strip()
+    return os.getenv("ADMIN_PASSWORD_HASH") or password_hasher.hash(DEV_ADMIN_PASSWORD)
+
+
+ADMIN_PASSWORD_HASH = _load_password_hash()
 
 # Dev default: random per boot (tokens invalidate on restart). Set JWT_SECRET
 # to a stable random value in production so tokens survive restarts.
@@ -91,6 +107,11 @@ login_failures: dict[str, list[float]] = {}
 
 class AdminLoginRequest(BaseModel):
     password: str
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str
+    new_password: str
 
 
 def require_admin(request: Request) -> None:
@@ -122,6 +143,23 @@ def admin_login(req: AdminLoginRequest, request: Request):
         algorithm="HS256",
     )
     return {"token": token}
+
+
+@app.post("/api/admin/password")
+def change_password(req: PasswordChangeRequest, _: None = Depends(require_admin)):
+    """Change the admin password. Requires a valid session + the current
+    password. The new Argon2id hash is persisted to PASSWORD_HASH_FILE so it
+    survives restarts; existing JWTs stay valid until their expiry."""
+    global ADMIN_PASSWORD_HASH
+    if not password_hasher.verify(req.current_password, ADMIN_PASSWORD_HASH):
+        raise HTTPException(status_code=400, detail="Current password is wrong")
+    if len(req.new_password) < 8:
+        raise HTTPException(status_code=422, detail="New password must be at least 8 characters")
+    ADMIN_PASSWORD_HASH = password_hasher.hash(req.new_password)
+    tmp = PASSWORD_HASH_FILE.with_suffix(".tmp")
+    tmp.write_text(ADMIN_PASSWORD_HASH)
+    tmp.replace(PASSWORD_HASH_FILE)
+    return {"status": "ok"}
 
 
 # ---------------------------------------------------------------- data store
