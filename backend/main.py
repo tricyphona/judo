@@ -10,7 +10,6 @@ import io
 import re
 import secrets
 from datetime import datetime, time, timedelta, timezone
-from pathlib import Path
 from time import perf_counter
 from typing import Optional
 
@@ -21,7 +20,8 @@ import xlrd
 import jwt
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from pydantic import BaseModel
-from pwdlib import PasswordHash
+
+from db import get_user, init_db, update_password, verify_user
 import os
 
 app = FastAPI(title="Judo Tournament Mats")
@@ -70,29 +70,11 @@ app.add_middleware(
 
 # ------------------------------------------------------------- admin auth
 #
-# Passwords are stored as Argon2id hashes (salt embedded in the hash string),
-# never plaintext. Sessions are HS256 JWTs with a 12 h expiry, signed with
+# Users live in SQLite (db.py): username, role, Argon2id password hash, club.
+# Sessions are HS256 JWTs with a 12 h expiry carrying sub + role, signed with
 # JWT_SECRET. Login is rate-limited per client IP.
 
-password_hasher = PasswordHash.recommended()  # Argon2id
-
-DEV_ADMIN_PASSWORD = "judo-admin"  # only used when no hash is configured
-
-# Current password hash: local file wins (set by "change password"), then the
-# ADMIN_PASSWORD_HASH env var, then the dev fallback. The file path is
-# configurable so tests can use a temporary file.
-PASSWORD_HASH_FILE = Path(
-    os.getenv("ADMIN_HASH_FILE", str(Path(__file__).parent / ".admin_password_hash"))
-)
-
-
-def _load_password_hash() -> str:
-    if PASSWORD_HASH_FILE.exists():
-        return PASSWORD_HASH_FILE.read_text().strip()
-    return os.getenv("ADMIN_PASSWORD_HASH") or password_hasher.hash(DEV_ADMIN_PASSWORD)
-
-
-ADMIN_PASSWORD_HASH = _load_password_hash()
+init_db()  # create schema + bootstrap first admin on an empty DB
 
 # Dev default: random per boot (tokens invalidate on restart). Set JWT_SECRET
 # to a stable random value in production so tokens survive restarts.
@@ -106,6 +88,7 @@ login_failures: dict[str, list[float]] = {}
 
 
 class AdminLoginRequest(BaseModel):
+    username: str
     password: str
 
 
@@ -114,15 +97,30 @@ class PasswordChangeRequest(BaseModel):
     new_password: str
 
 
-def require_admin(request: Request) -> None:
+def _decode_token(request: Request) -> dict:
     auth = request.headers.get("authorization", "")
     token = auth.removeprefix("Bearer ").strip()
     try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
+        return jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
     except jwt.PyJWTError:
-        raise HTTPException(status_code=401, detail="Admin login required")
-    if payload.get("sub") != "admin":
-        raise HTTPException(status_code=401, detail="Admin login required")
+        raise HTTPException(status_code=401, detail="Login required")
+
+
+def require_admin(request: Request) -> dict:
+    """Dependency: valid JWT with the admin role. Returns the token payload."""
+    payload = _decode_token(request)
+    if payload.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Admin role required")
+    return payload
+
+
+def _issue_token(user) -> str:
+    now_dt = datetime.now(timezone.utc)
+    return jwt.encode(
+        {"sub": user["username"], "role": user["role"], "iat": now_dt, "exp": now_dt + TOKEN_TTL},
+        JWT_SECRET,
+        algorithm="HS256",
+    )
 
 
 @app.post("/api/admin/login")
@@ -132,33 +130,24 @@ def admin_login(req: AdminLoginRequest, request: Request):
     failures = [t for t in login_failures.get(ip, []) if now - t < LOGIN_WINDOW_SEC]
     if len(failures) >= LOGIN_MAX_ATTEMPTS:
         raise HTTPException(status_code=429, detail="Too many attempts. Try again in a few minutes.")
-    if not password_hasher.verify(req.password, ADMIN_PASSWORD_HASH):
+    user = verify_user(req.username, req.password)
+    if user is None:
         login_failures[ip] = failures + [now]
-        raise HTTPException(status_code=401, detail="Wrong password")
+        raise HTTPException(status_code=401, detail="Wrong username or password")
     login_failures.pop(ip, None)
-    now_dt = datetime.now(timezone.utc)
-    token = jwt.encode(
-        {"sub": "admin", "iat": now_dt, "exp": now_dt + TOKEN_TTL},
-        JWT_SECRET,
-        algorithm="HS256",
-    )
-    return {"token": token}
+    return {"token": _issue_token(user)}
 
 
 @app.post("/api/admin/password")
-def change_password(req: PasswordChangeRequest, _: None = Depends(require_admin)):
-    """Change the admin password. Requires a valid session + the current
-    password. The new Argon2id hash is persisted to PASSWORD_HASH_FILE so it
-    survives restarts; existing JWTs stay valid until their expiry."""
-    global ADMIN_PASSWORD_HASH
-    if not password_hasher.verify(req.current_password, ADMIN_PASSWORD_HASH):
+def change_password(req: PasswordChangeRequest, payload: dict = Depends(require_admin)):
+    """Change the logged-in user's password. Requires the current password;
+    the new Argon2id hash is stored in SQLite. Existing JWTs stay valid until
+    their expiry."""
+    if verify_user(payload["sub"], req.current_password) is None:
         raise HTTPException(status_code=400, detail="Current password is wrong")
     if len(req.new_password) < 8:
         raise HTTPException(status_code=422, detail="New password must be at least 8 characters")
-    ADMIN_PASSWORD_HASH = password_hasher.hash(req.new_password)
-    tmp = PASSWORD_HASH_FILE.with_suffix(".tmp")
-    tmp.write_text(ADMIN_PASSWORD_HASH)
-    tmp.replace(PASSWORD_HASH_FILE)
+    update_password(payload["sub"], req.new_password)
     return {"status": "ok"}
 
 
@@ -312,7 +301,7 @@ def login(req: LoginRequest):
 
 
 @app.post("/api/admin/seed")
-def reseed(_: None = Depends(require_admin)):
+def reseed(_: dict = Depends(require_admin)):
     _seed()
     return {"status": "ok", "matches": len(matches)}
 
@@ -354,7 +343,7 @@ def _read_rows(content: bytes, filename: str) -> list[list]:
 
 
 @app.post("/api/admin/upload")
-async def upload_sheet(file: UploadFile = File(...), _: None = Depends(require_admin)):
+async def upload_sheet(file: UploadFile = File(...), _: dict = Depends(require_admin)):
     """Admin uploads the tournament sheet (.xls or .xlsx) with fixed columns:
     A start time, B club (Naam vereniging), D class & poule, F first name,
     G last name, H mat number. The player's name becomes "First Last".

@@ -5,6 +5,7 @@ import { adminLogin, changeAdminPassword, uploadSchedule } from '../api'
 import { navigate } from '../router'
 
 const adminToken = ref(sessionStorage.getItem('judo_admin_token') || '')
+const adminUsername = ref('')
 const adminPassword = ref('')
 const adminError = ref('')
 const adminBusy = ref(false)
@@ -22,14 +23,15 @@ async function login() {
   adminBusy.value = true
   adminError.value = ''
   try {
-    const { status, data } = await adminLogin(adminPassword.value)
+    const { status, data } = await adminLogin(adminUsername.value, adminPassword.value)
     if (status === 401) {
-      adminError.value = 'Wrong password.'
+      adminError.value = 'Wrong username or password.'
       return
     }
     if (status !== 200) throw new Error('login failed')
     adminToken.value = data.token
     sessionStorage.setItem('judo_admin_token', data.token)
+    adminUsername.value = ''
     adminPassword.value = ''
   } catch {
     adminError.value = 'Something went wrong. Please try again in a minute.'
@@ -104,6 +106,13 @@ async function upload() {
   <section class="card">
     <template v-if="!adminToken">
       <h2>Admin login</h2>
+      <label for="adminuser">Username</label>
+      <input
+        id="adminuser"
+        v-model="adminUsername"
+        placeholder="admin"
+        @keyup.enter="login"
+      />
       <label for="adminpw">Password</label>
       <input
         id="adminpw"
@@ -111,7 +120,7 @@ async function upload() {
         type="password"
         @keyup.enter="login"
       />
-      <button :disabled="adminBusy || !adminPassword" @click="login">
+      <button :disabled="adminBusy || !adminUsername || !adminPassword" @click="login">
         {{ adminBusy ? 'Logging in…' : 'Log in' }}
       </button>
     </template>

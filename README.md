@@ -142,21 +142,22 @@ The upload replaces the current schedule. Each player has one assignment:
 start time, mat and class & poule.
 
 **Admin login required.** Uploading (and reseeding) needs a bearer token from
-`POST /api/admin/login` with the admin password. Auth is production-style:
+`POST /api/admin/login` with `{username, password}`. Auth is production-style:
 
-- Passwords are stored as **Argon2id hashes** (salt included), never plaintext.
-  Generate one with `backend/hash_password.py` and put it in the
-  `ADMIN_PASSWORD_HASH` environment variable. Dev fallback: the well-known
-  password `judo-admin` (hashed at startup) — change it for real use.
-- Sessions are **JWTs (HS256) with a 12 h expiry**, signed with `JWT_SECRET`.
-  Dev default: a random secret per boot (tokens invalidate on restart); set a
-  stable random `JWT_SECRET` in production.
+- Users live in **SQLite** (`backend/judo.db`, path via `JUDO_DB`, gitignored):
+  `users(id, username, role, password_hash, club)`. The same DB can later hold
+  match results. Passwords are **Argon2id hashes** (salt included), never plaintext.
+- On an empty DB the first admin is bootstrapped from `ADMIN_USERNAME` /
+  `ADMIN_PASSWORD` (dev defaults `admin` / `judo-admin` — change them!). Create
+  more users with `backend/create_user.py <username> [admin|manager] [password] [club]`.
+- Sessions are **JWTs (HS256) with a 12 h expiry** carrying `sub` + `role`,
+  signed with `JWT_SECRET`. Dev default: a random secret per boot; set a stable
+  random `JWT_SECRET` in production. Admin endpoints require `role == "admin"`.
 - Login is **rate-limited**: 5 failed attempts per 5 minutes per IP, then 429.
-- **Change password**: logged-in admins can change their password on the
+- **Change password**: logged-in users can change their own password on the
   `/admin` page (`POST /api/admin/password`, requires the current password,
-  min. 8 characters). The new hash is persisted to `backend/.admin_password_hash`
-  (gitignored, path overridable via `ADMIN_HASH_FILE`) and wins over the env var
-  on subsequent starts. Existing JWTs stay valid until their 12 h expiry.
+  min. 8 characters); the new hash is stored in SQLite. Existing JWTs stay
+  valid until their expiry.
 
 In the frontend, the admin page lives at **`/admin`** (e.g. http://localhost:5173/admin);
 the player page stays at `/`. The token is kept in `sessionStorage` for the

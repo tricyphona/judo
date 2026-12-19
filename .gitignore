@@ -49,8 +49,9 @@ jspm_packages/
 __pycache__/
 *.pyc
 
-# Local admin password hash (created by "change password")
-.admin_password_hash
+# Local SQLite database (users, later match results)
+*.db
+*.db-journal
 
 # Snowpack dependency directory (https://snowpack.dev/)
 web_modules/

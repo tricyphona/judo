@@ -15,8 +15,8 @@ export function playerLogin(name) {
   return postJson('/api/login', { name })
 }
 
-export function adminLogin(password) {
-  return postJson('/api/admin/login', { password })
+export function adminLogin(username, password) {
+  return postJson('/api/admin/login', { username, password })
 }
 
 export async function uploadSchedule(file, token) {

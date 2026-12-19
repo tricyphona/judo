@@ -3,22 +3,17 @@ import io
 import os
 from datetime import datetime, timedelta, timezone
 
-# Auth env must be set before importing main: password as Argon2id hash,
-# stable JWT secret so we can craft expired/tampered tokens in the test.
-from pwdlib import PasswordHash
-
-os.environ["ADMIN_PASSWORD_HASH"] = PasswordHash.recommended().hash("testpw")
-TEST_JWT_SECRET = "test-secret-0123456789abcdef0123456789abcdef"
-os.environ["JWT_SECRET"] = TEST_JWT_SECRET
-
-# Password changes persist to a hash file; point it at a temp file so tests
-# never touch the real one.
+# Auth env must be set before importing main: temp SQLite DB (bootstrap admin
+# gets ADMIN_PASSWORD), stable JWT secret for crafting tokens in the test.
 import tempfile
 
-TEST_HASH_FILE = os.path.join(tempfile.gettempdir(), "judo_test_admin_password_hash")
-if os.path.exists(TEST_HASH_FILE):
-    os.remove(TEST_HASH_FILE)
-os.environ["ADMIN_HASH_FILE"] = TEST_HASH_FILE
+TEST_DB = os.path.join(tempfile.gettempdir(), "judo_test.db")
+if os.path.exists(TEST_DB):
+    os.remove(TEST_DB)
+os.environ["JUDO_DB"] = TEST_DB
+os.environ["ADMIN_PASSWORD"] = "testpw"  # bootstrap admin password
+TEST_JWT_SECRET = "test-secret-0123456789abcdef0123456789abcdef"
+os.environ["JWT_SECRET"] = TEST_JWT_SECRET
 
 from fastapi.testclient import TestClient
 from openpyxl import Workbook
@@ -64,11 +59,11 @@ assert r.status_code == 404, r.text
 print("unknown player -> 404 ok")
 
 # admin auth: upload/seed require a token
-r = client.post("/api/admin/login", json={"password": "wrong"})
+r = client.post("/api/admin/login", json={"username": "admin", "password": "wrong"})
 assert r.status_code == 401, r.text
 print("admin wrong password -> 401 ok")
 
-r = client.post("/api/admin/login", json={"password": "testpw"})
+r = client.post("/api/admin/login", json={"username": "admin", "password": "testpw"})
 assert r.status_code == 200, r.text
 token = r.json()["token"]
 AUTH = {"Authorization": f"Bearer {token}"}
@@ -89,6 +84,15 @@ expired = pyjwt.encode(
 r = client.post("/api/admin/seed", headers={"Authorization": f"Bearer {expired}"})
 assert r.status_code == 401, r.text
 print("expired token -> 401 ok")
+
+# valid JWT but wrong role -> 403 on admin endpoints
+manager_token = pyjwt.encode(
+    {"sub": "mgr", "role": "manager", "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
+    TEST_JWT_SECRET, algorithm="HS256",
+)
+r = client.post("/api/admin/seed", headers={"Authorization": f"Bearer {manager_token}"})
+assert r.status_code == 403, r.text
+print("manager role on admin endpoint -> 403 ok")
 
 r = client.post("/api/admin/seed")
 assert r.status_code == 401, r.text
@@ -170,9 +174,9 @@ assert r.status_code == 200, r.text
 print("change password ok")
 
 # old password no longer works, new one does
-r = client.post("/api/admin/login", json={"password": "testpw"})
+r = client.post("/api/admin/login", json={"username": "admin", "password": "testpw"})
 assert r.status_code == 401, r.text
-r = client.post("/api/admin/login", json={"password": "newsecret123"})
+r = client.post("/api/admin/login", json={"username": "admin", "password": "newsecret123"})
 assert r.status_code == 200, r.text
 token = r.json()["token"]
 AUTH = {"Authorization": f"Bearer {token}"}
@@ -180,9 +184,9 @@ print("login with new password ok")
 
 # rate limiting: 5 failed logins allowed, the 6th within 5 min -> 429
 for i in range(5):
-    r = client.post("/api/admin/login", json={"password": "wrong"})
+    r = client.post("/api/admin/login", json={"username": "admin", "password": "wrong"})
     assert r.status_code == 401, f"attempt {i + 1}: {r.text}"
-r = client.post("/api/admin/login", json={"password": "wrong"})
+r = client.post("/api/admin/login", json={"username": "admin", "password": "wrong"})
 assert r.status_code == 429, r.text
 print("rate limit -> 429 ok")
 
