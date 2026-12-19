@@ -83,7 +83,7 @@ async function upload() {
     </template>
     <template v-else>
       <h2>Upload schedule</h2>
-      <p class="sub">Excel with columns A start time, C class-poule, E first name, F last name, G mat.</p>
+      <p class="sub">Excel with columns A start time, B club, D class-poule, F first name, G last name, H mat.</p>
       <input
         ref="fileInput"
         type="file"

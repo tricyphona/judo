@@ -133,6 +133,7 @@ class Match(BaseModel):
     player1: str  # full name: "First Last"
     player2: str = ""  # unused in the tournament layout, kept for compatibility
     poule: str = ""  # class & poule, e.g. "A1-2"
+    club: str = ""  # Naam vereniging, e.g. "AV Helvetica"
 
 
 # In-memory store; replaced wholesale on each admin upload.
@@ -152,6 +153,8 @@ def _seed() -> None:
         "Emma Visser", "Daan Smit", "Fleur Hendriks", "Jip de Groot",
     ]
     poules = ["A1-1", "A1-2", "B1-1", "B1-2", "A2-1", "B2-1", "C1-1", "A1-3"]
+    clubs = ["AV Helvetica", "AV Helvetica", "Judo Vermeend", "AV Helvetica",
+             "Judo Vermeend", "Judo Vermeend", "AV Helvetica", "Judo Vermeend"]
     # Minutes from now: anna's is in the past, jip's in the future.
     offsets = [-15, 0, 15, 30, 45, 60, 75, 90]
     now = datetime.now()
@@ -169,6 +172,7 @@ def _seed() -> None:
             start_time=at(off),
             player1=name,
             poule=poules[i],
+            club=clubs[i],
         )
         for i, (name, off) in enumerate(zip(players, offsets))
     ]
@@ -197,11 +201,12 @@ class PlayerMatch(BaseModel):
     mat: int
     start_time: datetime
     poule: str = ""
+    club: str = ""
 
 
 def _player_matches(player: str) -> list[PlayerMatch]:
     return sorted(
-        (PlayerMatch(mat=m.mat, start_time=m.start_time, poule=m.poule)
+        (PlayerMatch(mat=m.mat, start_time=m.start_time, poule=m.poule, club=m.club)
          for m in matches if player in (m.player1, m.player2)),
         key=lambda m: m.start_time,
     )
@@ -276,10 +281,11 @@ def reseed(_: None = Depends(require_admin)):
 
 # Tournament Excel layout (fixed column positions, 0-indexed):
 COL_TIME = 0   # A: Starttijd wedstrijd
-COL_POULE = 2  # C: Klasse - poule (e.g. "A1-2")
-COL_FIRST = 4  # E: First name
-COL_LAST = 5   # F: Lastname
-COL_MAT = 6    # G: mat number
+COL_CLUB = 1   # B: Naam vereniging (used later to match managers to players)
+COL_POULE = 3  # D: Klasse - poule (e.g. "A1-2")
+COL_FIRST = 5  # F: First name
+COL_LAST = 6   # G: Lastname
+COL_MAT = 7    # H: mat number
 
 
 def _cell(row: list, idx: int):
@@ -312,9 +318,10 @@ def _read_rows(content: bytes, filename: str) -> list[list]:
 @app.post("/api/admin/upload")
 async def upload_sheet(file: UploadFile = File(...), _: None = Depends(require_admin)):
     """Admin uploads the tournament sheet (.xls or .xlsx) with fixed columns:
-    A start time, C class & poule, E first name, F last name, G mat number.
-    The player's name becomes "First Last". A header row is skipped when its
-    time cell doesn't parse; any other bad row is rejected with 422.
+    A start time, B club (Naam vereniging), D class & poule, F first name,
+    G last name, H mat number. The player's name becomes "First Last".
+    A header row is skipped when its time cell doesn't parse; any other bad
+    row is rejected with 422.
     """
     if not file.filename or not file.filename.lower().endswith((".xls", ".xlsx", ".xlsm")):
         raise HTTPException(status_code=400, detail="Upload an .xls or .xlsx file")
@@ -345,9 +352,10 @@ async def upload_sheet(file: UploadFile = File(...), _: None = Depends(require_a
                 continue  # header row
             raise HTTPException(status_code=422, detail=f"Bad row {i + 1}: {exc}")
         poule = str(_cell(row, COL_POULE) or "").strip()
+        club = str(_cell(row, COL_CLUB) or "").strip()
         new_matches.append(Match(
             id=len(new_matches) + 1, mat=mat, start_time=start,
-            player1=name, poule=poule,
+            player1=name, poule=poule, club=club,
         ))
 
     if not new_matches:

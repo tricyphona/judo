@@ -124,12 +124,13 @@ Open http://localhost:5173 and log in with a name, e.g. `Anna de Vries`
 `POST /api/admin/upload` with an `.xls` or `.xlsx` file (multipart form field `file`).
 First sheet, fixed column positions (a header row is skipped automatically):
 
-| A: Starttijd | C: Klasse - poule | E: First name | F: Lastname | G: Mat |
-|---|---|---|---|---|
-| 09:00 | A1-1 | Anna | de Vries | 1 |
+| A: Starttijd | B: Naam vereniging | D: Klasse - poule | F: First name | G: Lastname | H: Mat |
+|---|---|---|---|---|---|
+| 09:00 | AV Helvetica | A1-1 | Anna | de Vries | 1 |
 
-The player's name becomes `First Last`. Times may be `09:00`, `09:00:00` or
-Excel time cells; mats may be `1` or `Mat 1`.
+The player's name becomes `First Last`; the club (column B) is stored per
+player for the future team-manager matching. Times may be `09:00`, `09:00:00`
+or Excel time cells; mats may be `1` or `Mat 1`.
 
 See `backend/sample_schedule.xlsx` for a ready-to-upload example:
 

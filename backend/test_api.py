@@ -38,7 +38,7 @@ data = r.json()
 assert data["player"] == "Anna de Vries", data
 assert len(data["matches"]) == 1, data
 m = data["matches"][0]
-assert set(m.keys()) == {"mat", "start_time", "poule"}, m  # no other players' names
+assert set(m.keys()) == {"mat", "start_time", "poule", "club"}, m  # own data only
 assert to_min(m["start_time"]) < now_min, m
 assert m["poule"], m
 print("seed login ok (past):", data["player"], m)
@@ -86,9 +86,9 @@ assert r.status_code == 401, r.text
 print("seed without token -> 401 ok")
 
 
-def tournament_row(time, poule, first, last, mat):
-    row = [None] * 7
-    row[0], row[2], row[4], row[5], row[6] = time, poule, first, last, mat
+def tournament_row(time, club, poule, first, last, mat):
+    row = [None] * 8
+    row[0], row[1], row[3], row[5], row[6], row[7] = time, club, poule, first, last, mat
     return row
 
 
@@ -100,9 +100,9 @@ print("upload without token -> 401 ok")
 # xlsx upload with the tournament layout: A time, C poule, E first, F last, G mat
 wb = Workbook()
 ws = wb.active
-ws.append(["Starttijd wedstrijd", None, "Klasse - poule", None, "First name", "Lastname", "Mat"])
-ws.append(tournament_row("10:30", "A1-2", "Kees", "de Boer", 2))
-ws.append(tournament_row("10:45", "B1-1", "Mies", "Til", 1))
+ws.append(["Starttijd wedstrijd", "Naam vereniging", None, "Klasse - poule", None, "First name", "Lastname", "Mat"])
+ws.append(tournament_row("10:30", "AV Helvetica", "A1-2", "Kees", "de Boer", 2))
+ws.append(tournament_row("10:45", "Judo Vermeend", "B1-1", "Mies", "Til", 1))
 buf = io.BytesIO()
 wb.save(buf)
 buf.seek(0)
@@ -115,7 +115,7 @@ assert r.status_code == 200, r.text
 data = r.json()
 m = data["matches"][0]
 assert data["player"] == "Kees de Boer", data
-assert m["mat"] == 2 and m["start_time"].endswith("T10:30:00") and m["poule"] == "A1-2", m
+assert m["mat"] == 2 and m["start_time"].endswith("T10:30:00") and m["poule"] == "A1-2" and m["club"] == "AV Helvetica", m
 print("post-upload login ok:", data["player"], m)
 
 # xls upload (old Excel format, via xlrd) incl. an Excel serial time (0.5 = 12:00)
@@ -123,10 +123,10 @@ import xlwt
 
 book = xlwt.Workbook()
 sh = book.add_sheet("Sheet1")
-for c, h in enumerate(["Starttijd wedstrijd", "", "Klasse - poule", "", "First name", "Lastname", "Mat"]):
+for c, h in enumerate(["Starttijd wedstrijd", "Naam vereniging", "", "Klasse - poule", "", "First name", "Lastname", "Mat"]):
     sh.write(0, c, h)
-sh.write(1, 0, "11:00"); sh.write(1, 2, "C2-1"); sh.write(1, 4, "Piet"); sh.write(1, 5, "Post"); sh.write(1, 6, 3)
-sh.write(2, 0, 0.5); sh.write(2, 2, "A1-1"); sh.write(2, 4, "Mies"); sh.write(2, 5, "Til"); sh.write(2, 6, 1)
+sh.write(1, 0, "11:00"); sh.write(1, 1, "Judo Vermeend"); sh.write(1, 3, "C2-1"); sh.write(1, 5, "Piet"); sh.write(1, 6, "Post"); sh.write(1, 7, 3)
+sh.write(2, 0, 0.5); sh.write(2, 1, "AV Helvetica"); sh.write(2, 3, "A1-1"); sh.write(2, 5, "Mies"); sh.write(2, 6, "Til"); sh.write(2, 7, 1)
 buf = io.BytesIO()
 book.save(buf)
 buf.seek(0)
@@ -136,7 +136,7 @@ print("xls upload ok:", r.json())
 
 r = client.post("/api/login", json={"name": "piet post"})
 m = r.json()["matches"][0]
-assert m["mat"] == 3 and m["poule"] == "C2-1" and m["start_time"].endswith("T11:00:00"), m
+assert m["mat"] == 3 and m["poule"] == "C2-1" and m["club"] == "Judo Vermeend" and m["start_time"].endswith("T11:00:00"), m
 print("xls string-time login ok:", m)
 
 r = client.post("/api/login", json={"name": "mies til"})
