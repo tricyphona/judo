@@ -4,7 +4,8 @@ services:
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
     ports:
-      - '9090:9090'
+      # Localhost only: the UI is for the home user, not the LAN.
+      - '127.0.0.1:9090:9090'
     extra_hosts:
       # Linux: lets prometheus reach a backend running on the host
       - 'host.docker.internal:host-gateway'
@@ -12,9 +13,11 @@ services:
   grafana:
     image: grafana/grafana:latest
     ports:
-      - '3000:3000'
+      - '127.0.0.1:3000:3000'
     environment:
-      - GF_SECURITY_ADMIN_PASSWORD=admin
+      # Required: put GRAFANA_ADMIN_PASSWORD in monitoring/.env (gitignored).
+      # Generate with: openssl rand -hex 16
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in monitoring/.env}
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
     depends_on:

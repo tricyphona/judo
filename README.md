@@ -295,7 +295,7 @@ docker compose up -d
 ```
 
 - Prometheus UI: http://localhost:9090 (scrapes the backend every 15 s)
-- Grafana: http://localhost:3000 (login `admin` / `admin`, Prometheus datasource is pre-provisioned)
+- Grafana: http://localhost:3000 (login `admin` with the password from `monitoring/.env` — `GRAFANA_ADMIN_PASSWORD`; Prometheus datasource is pre-provisioned). Both UIs bind to localhost only.
 
 Useful starter queries in Grafana: `rate(judo_http_requests_total[1m])` for requests/sec,
 `histogram_quantile(0.95, rate(judo_http_request_duration_seconds_bucket[5m]))` for p95 latency.

@@ -61,12 +61,18 @@ def metrics(request: Request):
         raise HTTPException(status_code=403, detail="Forbidden")
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],  # dev: Vite dev server
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# CORS is only needed when the frontend is served from a different origin
+# than the API. Dev is same-origin too (Vite proxies /api to the backend),
+# and production is same-origin behind nginx — so no CORS middleware unless
+# CORS_ORIGINS (comma-separated) is set explicitly.
+CORS_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()]
+if CORS_ORIGINS:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=CORS_ORIGINS,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
 
 # ------------------------------------------------------------- admin auth
