@@ -1,0 +1,5 @@
+# RFC 9116 security.txt for judo.lapoutre.dev
+# Refresh the Expires date at least yearly — set a calendar reminder.
+Contact: https://github.com/tricyphona/judo/security/advisories
+Expires: 2027-12-19T23:59:59Z
+Canonical: https://judo.lapoutre.dev/.well-known/security.txt
