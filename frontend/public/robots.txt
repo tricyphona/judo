@@ -1,0 +1,4 @@
+# Judo tournament schedule — public site; keep crawlers out of the API
+User-agent: *
+Allow: /
+Disallow: /api/
