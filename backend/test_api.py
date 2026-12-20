@@ -24,10 +24,10 @@ import main as main_module
 client = TestClient(app)
 
 
-# health: the schedule starts empty — no demo seed anymore
+# health: minimal response — no internal counts leaked
 r = client.get("/api/health")
-assert r.status_code == 200 and r.json()["matches"] == 0, r.text
-print("health (empty schedule):", r.json())
+assert r.status_code == 200 and r.json() == {"status": "ok"}, r.text
+print("health:", r.json())
 
 # player lookup on an empty schedule -> 404
 r = client.post("/api/login", json={"name": "Anna de Vries"})

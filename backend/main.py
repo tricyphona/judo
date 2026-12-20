@@ -430,7 +430,7 @@ class LoginResponse(BaseModel):
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "matches": len(matches)}
+    return {"status": "ok"}
 
 
 @app.post("/api/login", response_model=LoginResponse)

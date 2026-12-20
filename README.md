@@ -256,7 +256,8 @@ Ready-to-use configs: `deploy/nginx-judo.conf`, `deploy/judo.service`,
    sudo nginx -t && sudo systemctl reload nginx
    sudo certbot --nginx -d judo.example.org   # TLS + auto-renewal
    ```
-   The config ships with HSTS, `server_tokens off` and security headers
+   The config ships with HSTS, `server_tokens off`, catch-all blocks that
+   refuse bare-IP/foreign-Host traffic, and security headers
    (repeated inside `location /assets/` — an nginx `add_header` inheritance
    trap). After certbot splits the file into port-80/443 blocks, keep those
    directives in the 443 block. `frontend/public/.well-known/security.txt`
