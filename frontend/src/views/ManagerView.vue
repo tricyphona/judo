@@ -181,7 +181,7 @@ function toggleSort(key) {
 <template>
   <PageNav back-label="Back to player page" :logout="token ? logout : null">
     <template #actions>
-      <button v-if="token" class="btn-secondary" @click="navigate('/manager/password')">
+      <button v-if="token" class="btn-back" @click="navigate('/manager/password')">
         Change password
       </button>
     </template>

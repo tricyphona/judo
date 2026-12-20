@@ -294,8 +294,7 @@ button.ghost {
   margin-left: auto;
 }
 
-.page-nav .btn-back,
-.page-nav-actions .btn-secondary {
+.page-nav .btn-back {
   margin-top: 0;
 }
 
