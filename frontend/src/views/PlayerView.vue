@@ -21,30 +21,61 @@ function toggleMap() {
   localStorage.setItem('judo_show_map', showMap.value ? '1' : '0')
 }
 
+let lastRefresh = 0
+
+function stopPolling() {
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null }
+}
+
+function startPolling() {
+  if (pollTimer || !player.value) return
+  pollTimer = setInterval(refreshMyMatches, 30_000)
+}
+
+// A lookup that says "no such player" or "slow down" must stop the polling:
+// continuing to hammer an unknown name is what got users rate-limited.
+function clearPlayer(message) {
+  stopPolling()
+  player.value = ''
+  myMatches.value = []
+  localStorage.removeItem('judo_player')
+  error.value = message
+}
+
 async function refreshMyMatches() {
   if (!player.value) return
+  lastRefresh = Date.now()
   try {
     const { status, data } = await playerLogin(player.value)
-    if (status === 200) myMatches.value = data.matches
+    if (status === 200) { myMatches.value = data.matches; return }
+    if (status === 404) {
+      clearPlayer(`No player found named "${player.value}". Check the spelling or look up again.`)
+      return
+    }
+    if (status === 429) {
+      stopPolling()
+      error.value = data.detail || 'Too many requests — polling paused. Reload to retry.'
+    }
   } catch {
     // silent: next poll or reload will pick it up
   }
 }
 
 function onFocus() {
-  refreshMyMatches()
+  // debounce: never refresh more than once per 5 s, so focus + interval
+  // can't double-fire lookups
+  if (Date.now() - lastRefresh > 5000) refreshMyMatches()
 }
 
 onMounted(async () => {
   clockTimer = setInterval(() => { now.value = new Date() }, 60_000)
-  pollTimer = setInterval(refreshMyMatches, 30_000)
   window.addEventListener('focus', onFocus)
   if (player.value) await loadSchedule(player.value)
 })
 
 onBeforeUnmount(() => {
   clearInterval(clockTimer)
-  clearInterval(pollTimer)
+  stopPolling()
   window.removeEventListener('focus', onFocus)
 })
 
@@ -54,17 +85,19 @@ async function loadSchedule(name) {
   try {
     const { status, data } = await playerLogin(name)
     if (status === 404) {
-      error.value = `No player found named "${name}". Check the spelling.`
+      // unknown name: clear any stale stored player so nothing keeps polling
+      clearPlayer(`No player found named "${name}". Check the spelling.`)
       return
     }
     if (status === 429) {
-      error.value = data.detail || 'Too many attempts. Please wait a moment and try again.'
+      error.value = data.detail || 'Too many requests. Please wait a moment and try again.'
       return
     }
     if (status !== 200) throw new Error('login failed')
     player.value = data.player
     myMatches.value = data.matches
     localStorage.setItem('judo_player', data.player)
+    startPolling()
   } catch {
     error.value = 'Something went wrong. Please try again in a minute.'
   } finally {
@@ -82,9 +115,11 @@ function toggleHidePassed() {
 }
 
 function logout() {
+  stopPolling()
   player.value = ''
   myMatches.value = []
   nameInput.value = ''
+  error.value = ''
   localStorage.removeItem('judo_player')
 }
 

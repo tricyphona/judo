@@ -26,8 +26,10 @@ time; admins upload an Excel schedule; managers see their own club's players.
 - **Excel layout is fixed columns**: A time, B club, D poule, F first name, G last name, H mat.
 - **Auth**: JWT HS256 with `sub`/`role`/`sv` claims; admin vs manager roles;
   `session_version` revokes sessions on password reset; deleted users' tokens die immediately.
-- **Rate limits**: staff login = per-IP AND per-username (5 per 5 min); player lookup =
-  per-IP progressive backoff. Do not weaken or remove these.
+- **Rate limits**: staff login = per-IP AND per-username (5 per 5 min) — keep this
+  brute-force protection. Player lookup = coarse per-IP flood cap only (120/min,
+  no failure tracking, no backoff) — do not re-add a backoff ladder; it locked
+  out legitimate users polling an unknown name.
 - **CORS is opt-in only** (`CORS_ORIGINS` env). The frontend is same-origin in dev
   (Vite proxy) and prod (nginx). Never add wildcard CORS.
 - `/metrics` requires the `x-prometheus-token` header; `/api/health` must stay minimal

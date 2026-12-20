@@ -33,16 +33,11 @@ print("health:", r.json())
 r = client.post("/api/login", json={"name": "Anna de Vries"})
 assert r.status_code == 404, r.text
 print("empty schedule: player lookup -> 404 ok")
-main_module.login_failures.clear()  # reset the backoff this 404 started
 
-# login: unknown player -> 404
+# login: unknown player -> 404 (player lookups no longer record failures)
 r = client.post("/api/login", json={"name": "Nobody Here"})
 assert r.status_code == 404, r.text
 print("unknown player -> 404 ok")
-
-# reset the rate-limit state: the 404 above started a backoff cooldown that
-# would otherwise block the (valid) logins in later tests
-main_module.login_failures.clear()
 
 # admin auth: admin endpoints require a token
 r = client.post("/api/admin/login", json={"username": "admin", "password": "wrong"})
@@ -258,26 +253,20 @@ r = client.get("/api/manager/players", headers=mgr_auth)
 assert r.status_code == 401, r.text  # deleted user's token no longer works
 print("account deletion ok")
 
-# player login: per-IP progressive backoff on failures (2s, 4s, 8s, ...)
-import time as time_module
-
+# player lookup: coarse flood guard only — 404s never escalate, no backoff.
+# Reset the hit window first: earlier tests already made lookups from this IP.
+main_module.player_login_hits.clear()
+cap = main_module.PLAYER_LOGIN_MAX_PER_MIN
+for i in range(cap):
+    r = client.post("/api/login", json={"name": "Nobody XYZ"})
+    assert r.status_code == 404, f"attempt {i + 1}: {r.text}"  # 404s never escalate
 r = client.post("/api/login", json={"name": "Nobody XYZ"})
-assert r.status_code == 404, r.text  # first failure starts the backoff
+assert r.status_code == 429, r.text  # only the raw flood cap trips
+# a valid name is equally capped, and works again immediately after a reset
+main_module.player_login_hits.clear()
 r = client.post("/api/login", json={"name": "Mies Til"})
-assert r.status_code == 429, r.text  # immediate retry blocked, even a valid name
-time_module.sleep(2.2)               # base cooldown is 2s
-r = client.post("/api/login", json={"name": "Mies Til"})
-assert r.status_code == 200, r.text  # cooldown over; success clears the slate
-r = client.post("/api/login", json={"name": "Nobody XYZ"})
-assert r.status_code == 404, r.text  # new failure
-r = client.post("/api/login", json={"name": "Nobody XYZ"})
-assert r.status_code == 429, r.text  # immediate retry blocked again
-time_module.sleep(2.2)
-r = client.post("/api/login", json={"name": "Nobody XYZ"})
-assert r.status_code == 404, r.text  # second failure within the window
-r = client.post("/api/login", json={"name": "Mies Til"})
-assert r.status_code == 429, r.text  # backoff has doubled to 4s -> still blocked
-print("player login progressive backoff ok")
+assert r.status_code == 200, r.text
+print("player lookup flood guard ok (404s never escalate)")
 
 # staff login: both per-IP and per-username keys apply, either may trip
 other = TestClient(app, client=("10.9.9.9", 50000))

@@ -88,22 +88,20 @@ init_db()  # create schema + bootstrap first admin on an empty DB
 JWT_SECRET = os.getenv("JWT_SECRET") or secrets.token_hex(32)
 TOKEN_TTL = timedelta(hours=12)
 
-# Rate limiting on all login endpoints: failed attempts per key (endpoint +
-# client IP) within a sliding window. Successful logins clear the counter, so
-# legitimate use — including the player page's 30 s poll — is never blocked;
-# only guessing/enumeration is slowed down.
+# Staff login rate limiting: failed attempts per key (endpoint + client IP)
+# within a sliding window. Successful logins clear the counter, so legitimate
+# use is never blocked; only guessing/enumeration is slowed down.
 LOGIN_WINDOW_SEC = 300
 STAFF_LOGIN_MAX_ATTEMPTS = 5   # admin + manager login: per IP AND per username
-
-# Player login: per client IP with progressive backoff — each failure doubles
-# the cooldown before the next attempt is allowed (2s, 4s, 8s, ... capped at
-# 5 min). Enumeration from one IP gets exponentially slower, while a single
-# typo costs a legitimate player only a few seconds. Successful logins clear
-# the slate, so the player page's 30 s poll is never blocked.
-PLAYER_BACKOFF_BASE_SEC = 2
-PLAYER_BACKOFF_MAX_SEC = 300
-PLAYER_BACKOFF_WINDOW_SEC = 900  # failures older than this stop counting
 login_failures: dict[str, list[float]] = {}
+
+# Player lookup: coarse flood guard only — a fixed per-IP request cap per
+# minute, no failure tracking and no backoff ladder, so legitimate use
+# (including the player page's 30 s poll and focus refreshes) never trips it.
+# Every request counts, success or failure; only floods exceed the cap.
+PLAYER_LOGIN_WINDOW_SEC = 60
+PLAYER_LOGIN_MAX_PER_MIN = 120
+player_login_hits: dict[str, list[float]] = {}
 
 
 def _check_rate(key: str, limit: int) -> tuple[float, list[float]]:
@@ -122,20 +120,19 @@ def _clear_failures(key: str) -> None:
     login_failures.pop(key, None)
 
 
-def _check_player_rate(key: str) -> tuple[float, list[float]]:
-    """Progressive backoff: the more recent failures, the longer the cooldown."""
+def _check_player_flood(key: str) -> None:
+    """Coarse flood guard: cap requests per IP per minute, nothing else."""
     now = perf_counter()
-    failures = [t for t in login_failures.get(key, []) if now - t < PLAYER_BACKOFF_WINDOW_SEC]
-    if failures:
-        exponent = min(len(failures) - 1, 20)  # avoid huge shifts
-        wait = min(PLAYER_BACKOFF_BASE_SEC * (2 ** exponent), PLAYER_BACKOFF_MAX_SEC)
-        remaining = wait - (now - failures[-1])
-        if remaining > 0:
-            raise HTTPException(
-                status_code=429,
-                detail=f"Too many attempts. Try again in {int(remaining) + 1} seconds.",
-            )
-    return now, failures
+    hits = [t for t in player_login_hits.get(key, []) if now - t < PLAYER_LOGIN_WINDOW_SEC]
+    if len(hits) >= PLAYER_LOGIN_MAX_PER_MIN:
+        raise HTTPException(status_code=429, detail="Too many requests. Please wait a moment.")
+    hits.append(now)
+    player_login_hits[key] = hits
+    # Opportunistic cleanup so stale keys don't accumulate forever.
+    if len(player_login_hits) > 1000:
+        stale = [k for k, v in player_login_hits.items() if not v or now - v[-1] >= PLAYER_LOGIN_WINDOW_SEC]
+        for k in stale:
+            del player_login_hits[k]
 
 
 class StaffLoginRequest(BaseModel):
@@ -436,12 +433,10 @@ def health():
 @app.post("/api/login", response_model=LoginResponse)
 def login(req: PlayerLoginRequest, request: Request):
     key = f"player:{request.client.host if request.client else 'unknown'}"
-    now, failures = _check_player_rate(key)
+    _check_player_flood(key)
     player = _find_player(req.name)
     if player is None:
-        _record_failure(key, now, failures)
         raise HTTPException(status_code=404, detail="Player not found")
-    _clear_failures(key)
     return LoginResponse(player=player, matches=_player_matches(player))
 
 

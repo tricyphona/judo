@@ -165,11 +165,9 @@ start time, mat and class & poule.
   5 failed attempts per 5 minutes, counted on **two independent keys — per IP
   and per username** — either one tripping blocks the attempt (blocks both
   password spraying from one IP and brute-forcing one account from many IPs).
-  Player name lookup: per-IP **progressive backoff** — each failure doubles the
-  cooldown before the next attempt (2 s, 4 s, 8 s, … capped at 5 min), so
-  enumeration from one IP gets exponentially slower while a single typo costs
-  only seconds. Successful logins clear the counter, so legitimate use
-  (including the player page's 30 s poll) is never blocked.
+  Player name lookup: a coarse per-IP **flood cap** only (120 requests/minute,
+  no failure tracking, no backoff) — legitimate use, including the player
+  page's 30 s poll, never comes close; only request floods are slowed.
 - **Change password**: logged-in users can change their own password on the
   `/admin` page (`POST /api/admin/password`, requires the current password,
   min. 8 characters); the new hash is stored in SQLite. Existing JWTs stay
