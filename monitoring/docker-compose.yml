@@ -3,6 +3,7 @@ services:
     image: prom/prometheus:latest
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - promdata:/prometheus
     ports:
       # Localhost only: the UI is for the home user, not the LAN.
       - '127.0.0.1:9090:9090'
@@ -22,3 +23,6 @@ services:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
     depends_on:
       - prometheus
+
+volumes:
+  promdata:
