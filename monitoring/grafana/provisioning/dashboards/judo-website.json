@@ -23,7 +23,7 @@
       "type": "stat",
       "title": "Requests / sec",
       "gridPos": { "h": 6, "w": 6, "x": 6, "y": 0 },
-      "targets": [{ "expr": "sum(rate(judo_http_requests_total[1m]))", "refId": "A" }],
+      "targets": [{ "expr": "sum(rate(judo_http_requests_total[5m]))", "refId": "A" }],
       "fieldConfig": { "defaults": { "unit": "reqps" } }
     },
     {
@@ -37,14 +37,14 @@
       "type": "stat",
       "title": "5xx responses / min",
       "gridPos": { "h": 6, "w": 6, "x": 18, "y": 0 },
-      "targets": [{ "expr": "sum(rate(judo_http_requests_total{status=~\"5..\"}[1m])) * 60", "refId": "A" }],
+      "targets": [{ "expr": "sum(rate(judo_http_requests_total{status=~\"5..\"}[5m])) * 60", "refId": "A" }],
       "fieldConfig": { "defaults": { "unit": "short" } }
     },
     {
       "type": "timeseries",
       "title": "Requests per second by endpoint",
       "gridPos": { "h": 9, "w": 24, "x": 0, "y": 6 },
-      "targets": [{ "expr": "sum by (path) (rate(judo_http_requests_total[1m]))", "refId": "A", "legendFormat": "{{path}}" }],
+      "targets": [{ "expr": "sum by (path) (rate(judo_http_requests_total[5m]))", "refId": "A", "legendFormat": "{{path}}" }],
       "fieldConfig": { "defaults": { "unit": "reqps" } }
     },
     {
@@ -62,7 +62,7 @@
       "type": "timeseries",
       "title": "Responses by status code",
       "gridPos": { "h": 9, "w": 12, "x": 12, "y": 15 },
-      "targets": [{ "expr": "sum by (status) (rate(judo_http_requests_total[1m]))", "refId": "A", "legendFormat": "{{status}}" }],
+      "targets": [{ "expr": "sum by (status) (rate(judo_http_requests_total[5m]))", "refId": "A", "legendFormat": "{{status}}" }],
       "fieldConfig": { "defaults": { "unit": "reqps" } }
     }
   ]
