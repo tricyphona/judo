@@ -220,6 +220,26 @@ assert [p["name"] for p in data["players"]] == ["Mies Til"], data
 assert set(data["players"][0].keys()) == {"name", "start_time", "mat", "poule"}, data
 print("manager players ok:", data["club"], [p["name"] for p in data["players"]])
 
+# manager self-service password change: own account only, current password required
+r = client.post("/api/manager/password", json={"current_password": "managerpw123", "new_password": "managerpw456"})
+assert r.status_code == 401, r.text
+r = client.post("/api/manager/password", headers=AUTH, json={"current_password": "testpw", "new_password": "managerpw456"})
+assert r.status_code == 403, r.text  # admin token cannot use the manager endpoint
+r = client.post("/api/manager/password", headers=mgr_auth, json={"current_password": "wrong", "new_password": "managerpw456"})
+assert r.status_code == 400, r.text
+r = client.post("/api/manager/password", headers=mgr_auth, json={"current_password": "managerpw123", "new_password": "short"})
+assert r.status_code == 422, r.text
+r = client.post("/api/manager/password", headers=mgr_auth, json={"current_password": "managerpw123", "new_password": "managerpw456"})
+assert r.status_code == 200, r.text
+r = client.get("/api/manager/players", headers=mgr_auth)
+assert r.status_code == 200, r.text  # self-change keeps the current session valid
+r = client.post("/api/manager/login", json={"username": "mgr1", "password": "managerpw123"})
+assert r.status_code == 401, r.text  # old password no longer works
+r = client.post("/api/manager/login", json={"username": "mgr1", "password": "managerpw456"})
+assert r.status_code == 200, r.text
+mgr_auth = {"Authorization": f"Bearer {r.json()['token']}"}
+print("manager change password ok")
+
 # admin password reset: validates input and revokes the target's sessions
 r = client.post("/api/admin/users/reset-password", json={"username": "mgr1", "new_password": "newmanagerpw123"})
 assert r.status_code == 401, r.text  # no token
@@ -233,7 +253,7 @@ r = client.post("/api/admin/users/reset-password", headers=AUTH, json={"username
 assert r.status_code == 200, r.text
 r = client.get("/api/manager/players", headers=mgr_auth)
 assert r.status_code == 401, r.text  # existing session revoked by the reset
-r = client.post("/api/admin/login", json={"username": "mgr1", "password": "managerpw123"})
+r = client.post("/api/admin/login", json={"username": "mgr1", "password": "managerpw456"})
 assert r.status_code == 401, r.text  # old password no longer works
 r = client.post("/api/admin/login", json={"username": "mgr1", "password": "newmanagerpw123"})
 assert r.status_code == 200, r.text

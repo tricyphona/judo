@@ -256,17 +256,27 @@ def manager_players(payload: dict = Depends(require_manager)):
     return {"club": club, "players": players}
 
 
-@app.post("/api/admin/password")
-def change_password(req: PasswordChangeRequest, payload: dict = Depends(require_admin)):
-    """Change the logged-in user's password. Requires the current password;
-    the new Argon2id hash is stored in SQLite. Existing JWTs stay valid until
-    their expiry."""
+def _change_own_password(req: PasswordChangeRequest, payload: dict) -> dict:
+    """Verify the current password and update only the token's own account."""
     if verify_user(payload["sub"], req.current_password) is None:
         raise HTTPException(status_code=400, detail="Current password is wrong")
     if len(req.new_password) < 8:
         raise HTTPException(status_code=422, detail="New password must be at least 8 characters")
     update_password(payload["sub"], req.new_password)
     return {"status": "ok"}
+
+
+@app.post("/api/admin/password")
+def change_password(req: PasswordChangeRequest, payload: dict = Depends(require_admin)):
+    """Change the logged-in admin's password. Existing JWTs stay valid until
+    their expiry."""
+    return _change_own_password(req, payload)
+
+
+@app.post("/api/manager/password")
+def change_manager_password(req: PasswordChangeRequest, payload: dict = Depends(require_manager)):
+    """Change the logged-in manager's own password. Existing JWTs stay valid."""
+    return _change_own_password(req, payload)
 
 
 @app.get("/api/admin/users")

@@ -3,6 +3,7 @@
 // own club's players — time, mat, name — with sort, mat filter and search.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { getManagerPlayers, managerLogin } from '../api'
+import { navigate } from '../router'
 import { MATCH_BUFFER_MIN, fmtTime, matchMinutes } from '../time'
 import PageNav from '../components/PageNav.vue'
 import VenueMap from '../components/VenueMap.vue'
@@ -178,7 +179,13 @@ function toggleSort(key) {
 </script>
 
 <template>
-  <PageNav back-label="Back to player page" :logout="token ? logout : null" />
+  <PageNav back-label="Back to player page" :logout="token ? logout : null">
+    <template #actions>
+      <button v-if="token" class="btn-secondary" @click="navigate('/manager/password')">
+        Change password
+      </button>
+    </template>
+  </PageNav>
   <!-- Manager login -->
   <section v-if="!token" class="card">
     <h2>Team manager login</h2>

@@ -39,6 +39,14 @@ export function changeAdminPassword(currentPassword, newPassword, token) {
   )
 }
 
+export function changeManagerPassword(currentPassword, newPassword, token) {
+  return postJson(
+    '/api/manager/password',
+    { current_password: currentPassword, new_password: newPassword },
+    { Authorization: `Bearer ${token}` },
+  )
+}
+
 async function getJson(url, token) {
   const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } })
   const data = await res.json().catch(() => ({}))

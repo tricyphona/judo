@@ -168,10 +168,11 @@ start time, mat and class & poule.
   Player name lookup: a coarse per-IP **flood cap** only (120 requests/minute,
   no failure tracking, no backoff) — legitimate use, including the player
   page's 30 s poll, never comes close; only request floods are slowed.
-- **Change password**: logged-in users can change their own password on the
-  `/admin` page (`POST /api/admin/password`, requires the current password,
-  min. 8 characters); the new hash is stored in SQLite. Existing JWTs stay
-  valid until their expiry.
+- **Change password**: logged-in admins and managers can change their own
+  password on `/admin/password` or `/manager/password` (`POST
+  /api/admin/password` or `POST /api/manager/password`, requires the current
+  password, min. 8 characters); the new hash is stored in SQLite. Existing
+  JWTs stay valid until their expiry.
 - **Admin password reset**: on `/admin/users`, each row has a **Reset password**
   action (`POST /api/admin/users/reset-password`). This bumps the user's
   `session_version`, which is embedded in the JWT (`sv` claim) — so the
@@ -188,7 +189,8 @@ them via `/admin/users` or `create_user.py`, with `club` set to the club name
 used in column B of the Excel). They see an overview of their own club's
 players — mat, start time, name, poule — with sort (mat/time), mat filter and
 name search, passed assignments greyed out. Data refreshes every 30 s and on
-tab focus.
+tab focus. Managers can change their own password via **Change password** on
+`/manager/password`.
 
 ## API
 
@@ -205,6 +207,7 @@ tab focus.
 | POST | `/api/admin/users/delete` | delete accounts by username (admin; self-delete blocked) |
 | POST | `/api/admin/users/reset-password` | admin sets a new password for another user; revokes their sessions |
 | POST | `/api/manager/login` | `{username, password}` → JWT (same check as admin login) |
+| POST | `/api/manager/password` | change own password (logged-in manager; current password required) |
 | GET | `/api/manager/players` | assignments of the manager's own club (manager) — powers the `/manager` page |
 
 ## Production deployment (Hetzner VM + nginx + certbot)

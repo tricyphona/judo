@@ -1,6 +1,6 @@
 <script setup>
 // Fixed navigation row shown at the top of every subpage: back on the left,
-// log out on the right (only when a logout handler is provided).
+// optional account actions and log out on the right.
 import { navigate } from '../router'
 
 defineProps({
@@ -13,6 +13,9 @@ defineProps({
 <template>
   <div class="page-nav">
     <button class="btn-back" @click="navigate(backTo)">← {{ backLabel }}</button>
-    <button v-if="logout" class="btn-back" @click="logout">Log out</button>
+    <div class="page-nav-actions">
+      <slot name="actions" />
+      <button v-if="logout" class="btn-back" @click="logout">Log out</button>
+    </div>
   </div>
 </template>

@@ -1,11 +1,19 @@
 <script setup>
-// Password part (/admin/password): change your own password.
+// Password part (/admin/password or /manager/password): change your own password.
 import { ref } from 'vue'
-import { changeAdminPassword } from '../api'
+import { changeAdminPassword, changeManagerPassword } from '../api'
 import { navigate } from '../router'
 import PageNav from '../components/PageNav.vue'
 
-const token = sessionStorage.getItem('judo_admin_token') || ''
+const props = defineProps({
+  role: { type: String, default: 'admin' },
+})
+const isManager = props.role === 'manager'
+const tokenKey = isManager ? 'judo_manager_token' : 'judo_admin_token'
+const token = sessionStorage.getItem(tokenKey) || ''
+const backTo = isManager ? '/manager' : '/admin'
+const backLabel = isManager ? 'Back to manager' : 'Back to admin'
+const changePasswordRequest = isManager ? changeManagerPassword : changeAdminPassword
 const currentPw = ref('')
 const newPw = ref('')
 const confirmPw = ref('')
@@ -14,8 +22,8 @@ const pwError = ref('')
 const pwBusy = ref(false)
 
 function logout() {
-  sessionStorage.removeItem('judo_admin_token')
-  navigate('/admin')
+  sessionStorage.removeItem(tokenKey)
+  navigate(backTo)
 }
 
 async function changePassword() {
@@ -27,7 +35,7 @@ async function changePassword() {
   }
   pwBusy.value = true
   try {
-    const { status, data } = await changeAdminPassword(currentPw.value, newPw.value, token)
+    const { status, data } = await changePasswordRequest(currentPw.value, newPw.value, token)
     if (status === 401) {
       logout()
       return
@@ -47,11 +55,11 @@ async function changePassword() {
 </script>
 
 <template>
-  <PageNav back-to="/admin" back-label="Back to admin" :logout="token ? logout : null" />
+  <PageNav :back-to="backTo" :back-label="backLabel" :logout="token ? logout : null" />
   <section class="card">
     <template v-if="!token">
       <h2>Change password</h2>
-      <p class="sub">Please log in as admin first.</p>
+      <p class="sub">Please log in as {{ isManager ? 'manager' : 'admin' }} first.</p>
     </template>
     <template v-else>
       <h2>Change password</h2>
