@@ -10,7 +10,7 @@ dependencies = [
     "xlrd>=2.0.2",
     "prometheus-client>=0.21",
     "PyJWT>=2.15.1",
-    "pwdlib[argon2]>=0.2",
+    "pwdlib[argon2]>=0.4.2",
 ]
 
 [tool.uv]
