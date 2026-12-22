@@ -4,7 +4,7 @@ Small app for a judo tournament: players open the site, enter their name, and
 see at which mat they are expected and at what time. An admin uploads an Excel
 sheet with the full schedule.
 
-- **Backend:** FastAPI (`backend/main.py`), in-memory store, Excel upload via openpyxl
+- **Backend:** FastAPI (`backend/main.py`), SQLite store for users and schedule entries, in-memory rate limits, Excel upload via openpyxl
 - **Frontend:** Vue 3 + Vite (`frontend/`), single page: name login → personal schedule
 
 ## Install from scratch
@@ -80,7 +80,8 @@ npm run dev
 
 **6. Create the first admin and upload the schedule**
 
-The schedule starts empty — there is no demo data. From the project folder:
+A fresh database starts empty — there is no demo data. Uploaded schedules persist
+across restarts. From the project folder:
 
 ```bash
 cd backend
@@ -121,8 +122,9 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173. The schedule starts empty — upload a sheet via
-the admin page first (see below), then look up players by name.
+Open http://localhost:5173. A fresh database starts empty — upload a sheet via
+the admin page first (see below), then look up players by name. Later restarts
+retain the uploaded schedule.
 
 ## Admin: upload the schedule
 
@@ -149,9 +151,14 @@ start time, mat and class & poule.
 **Admin login required.** Uploading needs a bearer token from
 `POST /api/admin/login` with `{username, password}`. Auth is production-style:
 
-- Users live in **SQLite** (`backend/judo.db`, path via `JUDO_DB`, gitignored):
-  `users(id, username, role, password_hash, club)`. The same DB can later hold
-  match results. Passwords are **Argon2id hashes** (salt included), never plaintext.
+- Users and tournament schedule entries live in **SQLite**
+  (`backend/judo.db`, path via `JUDO_DB`, gitignored). Each schedule row stores
+  one `player_name`, plus its time, mat, poule, and club. Passwords are
+  **Argon2id hashes** (salt included), never plaintext. Schedule uploads replace
+  the existing entries atomically, and schedules survive restarts. On startup,
+  the legacy `matches` table is migrated automatically to `schedule_entries`:
+  `player1` becomes `player_name` and the unused `player2` column is removed.
+  Rate-limit counters are held in process memory instead (see below).
 - On an empty DB the first admin is bootstrapped **only if `ADMIN_PASSWORD` is
   explicitly set** (username via `ADMIN_USERNAME`, default `admin`) — there is
   no default password, so a fresh deployment never gets a known-credential
@@ -161,13 +168,16 @@ start time, mat and class & poule.
 - Sessions are **JWTs (HS256) with a 12 h expiry** carrying `sub` + `role`,
   signed with `JWT_SECRET`. Dev default: a random secret per boot; set a stable
   random `JWT_SECRET` in production. Admin endpoints require `role == "admin"`.
-- Login is **rate-limited on all login endpoints**. Staff logins (admin/manager):
-  5 failed attempts per 5 minutes, counted on **two independent keys — per IP
-  and per username** — either one tripping blocks the attempt (blocks both
-  password spraying from one IP and brute-forcing one account from many IPs).
-  Player name lookup: a coarse per-IP **flood cap** only (120 requests/minute,
-  no failure tracking, no backoff) — legitimate use, including the player
-  page's 30 s poll, never comes close; only request floods are slowed.
+- Login is **rate-limited on all login endpoints**. The counters live in
+  process memory, so the backend runs **exactly one uvicorn worker** (more
+  workers would each get their own counters and multiply the limits) and the
+  counters reset on restart. Staff logins (admin/manager): 5 failed
+  attempts per 5 minutes, counted on **two independent keys — per IP and per
+  username** — either one tripping blocks the attempt (blocks both password
+  spraying from one IP and brute-forcing one account from many IPs). Player name
+  lookup: a coarse per-IP **flood cap** only (120 requests/minute, no failure
+  tracking, no backoff) — legitimate use, including the player page's 30 s poll,
+  never comes close; only request floods are slowed.
 - **Change password**: logged-in admins and managers can change their own
   password on `/admin/password` or `/manager/password` (`POST
   /api/admin/password` or `POST /api/manager/password`, requires the current
@@ -248,8 +258,12 @@ Ready-to-use configs: `deploy/nginx-judo.conf`, `deploy/judo.service`,
    sudo systemctl daemon-reload && sudo systemctl enable --now judo
    sudo systemctl status judo
    ```
-   Single worker on purpose (in-memory schedule). `--proxy-headers
-   --forwarded-allow-ips=127.0.0.1` makes rate limiting see real client IPs.
+   The service runs a single uvicorn worker: rate-limit counters are
+   process-local, so extra workers would multiply the limits. The tournament
+   schedule is stored in SQLite and survives restarts; the rate-limit
+   counters reset on restart. `--proxy-headers --forwarded-allow-ips=127.0.0.1`
+   makes rate limiting see real client IPs. The SQLite directory must be
+   writable by `judo`.
 5. **nginx + TLS**:
    ```bash
    sudo cp deploy/nginx-judo.conf /etc/nginx/sites-available/judo
@@ -266,7 +280,9 @@ Ready-to-use configs: `deploy/nginx-judo.conf`, `deploy/judo.service`,
 6. **First login**: browse to `https://judo.example.org/admin`, log in with the
    bootstrapped admin, create your users via **Manage users**, upload the Excel
    yourself. Then remove `ADMIN_PASSWORD` from `/etc/judo/env` and restart:
-   `sudo systemctl restart judo`.
+   `sudo systemctl restart judo`. When upgrading from the old in-memory version,
+   upload the Excel once after the first restart: the old process-local schedule
+   cannot be migrated. Subsequent restarts retain the uploaded schedule.
 7. **Home monitoring**: Prometheus scrapes `https://judo.example.org/metrics`
    with header `x-prometheus-token: <PROMETHEUS_TOKEN>` (required in production):
    ```yaml
@@ -282,7 +298,9 @@ Ready-to-use configs: `deploy/nginx-judo.conf`, `deploy/judo.service`,
 ## Tests
 
 ```bash
-cd backend && .venv/bin/python test_api.py
+cd backend
+.venv/bin/python test_api.py
+.venv/bin/python test_db_migration.py
 ```
 
 ## Monitoring (Prometheus + Grafana)
@@ -292,6 +310,7 @@ The backend exposes Prometheus metrics at **http://localhost:8000/metrics**:
 - `judo_http_requests_total` — request count by method, path, status code
 - `judo_http_request_duration_seconds` — latency histogram by method, path
 - plus the standard process metrics (CPU, memory, ...) from `prometheus-client`
+  (single-process default registry, matching the single-worker service)
 
 To run the monitoring stack (needs Docker):
 

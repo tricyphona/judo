@@ -49,7 +49,7 @@ jspm_packages/
 __pycache__/
 *.pyc
 
-# Local SQLite database (users, later match results)
+# Local SQLite database (users and schedule entries)
 *.db
 *.db-journal
 

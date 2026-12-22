@@ -8,8 +8,10 @@ from datetime import datetime, timedelta, timezone
 import tempfile
 
 TEST_DB = os.path.join(tempfile.gettempdir(), "judo_test.db")
-if os.path.exists(TEST_DB):
-    os.remove(TEST_DB)
+for suffix in ("", "-wal", "-shm"):
+    path = TEST_DB + suffix
+    if os.path.exists(path):
+        os.remove(path)
 os.environ["JUDO_DB"] = TEST_DB
 os.environ["ADMIN_PASSWORD"] = "testpw"  # bootstrap admin password
 TEST_JWT_SECRET = "test-secret-0123456789abcdef0123456789abcdef"
@@ -20,6 +22,7 @@ from openpyxl import Workbook
 
 from main import app
 import main as main_module
+from db import list_schedule
 
 client = TestClient(app)
 
@@ -144,10 +147,20 @@ m = r.json()["matches"][0]
 assert m["mat"] == 1 and m["start_time"].endswith("T12:00:00"), m  # 0.5 serial = 12:00
 print("xls serial-time login ok:", m)
 
+# Reinitializing the schema must not clear the persisted schedule.
+main_module.init_db()
+assert len(list_schedule()) == 2, list_schedule()
+r = client.post("/api/login", json={"name": "Mies Til"})
+assert r.status_code == 200, r.text
+print("schedule persists across database reinitialization")
+
 # bad upload -> 400
 r = client.post("/api/admin/upload", files={"file": ("sheet.txt", b"hello", "text/plain")}, headers=AUTH)
 assert r.status_code == 400, r.text
-print("bad file -> 400 ok")
+assert len(list_schedule()) == 2, list_schedule()  # failed replacement keeps the old schedule
+r = client.post("/api/login", json={"name": "Piet Post"})
+assert r.status_code == 200, r.text
+print("bad file -> 400 ok; previous schedule retained")
 
 # change password: requires auth, correct current password, min length
 r = client.post("/api/admin/password", json={"current_password": "testpw", "new_password": "newsecret123"})

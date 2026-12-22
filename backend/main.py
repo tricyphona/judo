@@ -1,12 +1,13 @@
 """Judo tournament mat assignment API.
 
 Players enter their name and see which mat they are expected at and when.
-An admin uploads an Excel sheet with the match schedule.
+An admin uploads an Excel sheet with the tournament schedule.
 """
 
 from __future__ import annotations
 
 import io
+import os
 import re
 import secrets
 import sqlite3
@@ -22,8 +23,17 @@ import jwt
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from pydantic import BaseModel
 
-from db import create_user, delete_users, get_user, init_db, list_users, update_password, verify_user
-import os
+from db import (
+    create_user,
+    delete_users,
+    get_user,
+    init_db,
+    list_schedule,
+    list_users,
+    replace_schedule,
+    update_password,
+    verify_user,
+)
 
 app = FastAPI(title="Judo Tournament Mats")
 
@@ -77,9 +87,9 @@ if CORS_ORIGINS:
 
 # ------------------------------------------------------------- admin auth
 #
-# Users live in SQLite (db.py): username, role, Argon2id password hash, club.
-# Sessions are HS256 JWTs with a 12 h expiry carrying sub + role, signed with
-# JWT_SECRET. Login is rate-limited per client IP.
+# Users and schedule entries live in SQLite (db.py). Sessions are HS256 JWTs with a
+# 12 h expiry carrying sub + role, signed with JWT_SECRET. Login rate limits
+# are held in memory because production runs one uvicorn worker.
 
 init_db()  # create schema + bootstrap first admin on an empty DB
 
@@ -248,9 +258,14 @@ def manager_players(payload: dict = Depends(require_manager)):
         raise HTTPException(status_code=401, detail="Login required")
     club = user["club"]
     players = [
-        {"name": m.player1, "start_time": m.start_time, "mat": m.mat, "poule": m.poule}
-        for m in matches
-        if m.club == club
+        {
+            "name": entry.player_name,
+            "start_time": entry.start_time,
+            "mat": entry.mat,
+            "poule": entry.poule,
+        }
+        for entry in _get_schedule()
+        if entry.club == club
     ]
     players.sort(key=lambda p: (p["mat"], p["start_time"]))
     return {"club": club, "players": players}
@@ -289,7 +304,9 @@ def get_users(_: dict = Depends(require_admin)):
 def get_clubs(_: dict = Depends(require_admin)):
     """Distinct club names from the currently uploaded sheet. Admin only;
     used for the searchable club dropdown when creating users."""
-    return {"clubs": sorted({m.club for m in matches if m.club})}
+    return {
+        "clubs": sorted({entry.club for entry in _get_schedule() if entry.club})
+    }
 
 
 @app.post("/api/admin/users")
@@ -340,19 +357,18 @@ def reset_password(req: ResetPasswordRequest, payload: dict = Depends(require_ad
 
 # ---------------------------------------------------------------- data store
 
-class Match(BaseModel):
+class ScheduleEntry(BaseModel):
     id: int
     mat: int
     start_time: datetime
-    player1: str  # full name: "First Last"
-    player2: str = ""  # unused in the tournament layout, kept for compatibility
+    player_name: str  # full name: "First Last"
     poule: str = ""  # class & poule, e.g. "A1-2"
     club: str = ""  # Naam vereniging, e.g. "AV Helvetica"
 
 
-# In-memory store; starts empty and is replaced wholesale on each admin
-# upload. A restart clears it — the admin re-uploads the sheet afterwards.
-matches: list[Match] = []
+def _get_schedule() -> list[ScheduleEntry]:
+    """Load the current schedule from SQLite for one request snapshot."""
+    return [ScheduleEntry(**row) for row in list_schedule()]
 
 
 # ------------------------------------------------------------------- helpers
@@ -361,29 +377,33 @@ def _norm(name: str) -> str:
     return re.sub(r"\s+", " ", name.strip().lower())
 
 
-def _find_player(name: str) -> Optional[str]:
+def _find_player(name: str, entries: list[ScheduleEntry]) -> Optional[str]:
     """Return the canonical stored spelling of a player name, if known."""
     target = _norm(name)
-    for m in matches:
-        for p in (m.player1, m.player2):
-            if _norm(p) == target:
-                return p
+    for entry in entries:
+        if _norm(entry.player_name) == target:
+            return entry.player_name
     return None
 
 
-class PlayerMatch(BaseModel):
+class PlayerScheduleEntry(BaseModel):
     mat: int
     start_time: datetime
     poule: str = ""
 
 
-def _player_matches(player: str) -> list[PlayerMatch]:
+def _player_schedule(player: str, entries: list[ScheduleEntry]) -> list[PlayerScheduleEntry]:
     # Note: club is deliberately NOT exposed here — the public player lookup
     # must not reveal club membership. It stays internal for manager matching.
     return sorted(
-        (PlayerMatch(mat=m.mat, start_time=m.start_time, poule=m.poule)
-         for m in matches if player in (m.player1, m.player2)),
-        key=lambda m: m.start_time,
+        (
+            PlayerScheduleEntry(
+                mat=entry.mat, start_time=entry.start_time, poule=entry.poule
+            )
+            for entry in entries
+            if player == entry.player_name
+        ),
+        key=lambda entry: entry.start_time,
     )
 
 
@@ -432,7 +452,8 @@ class PlayerLoginRequest(BaseModel):
 
 class LoginResponse(BaseModel):
     player: str
-    matches: list[PlayerMatch]
+    # Public field kept for API compatibility; each item is a schedule entry.
+    matches: list[PlayerScheduleEntry]
 
 
 @app.get("/api/health")
@@ -444,10 +465,11 @@ def health():
 def login(req: PlayerLoginRequest, request: Request):
     key = f"player:{request.client.host if request.client else 'unknown'}"
     _check_player_flood(key)
-    player = _find_player(req.name)
+    entries = _get_schedule()
+    player = _find_player(req.name, entries)
     if player is None:
         raise HTTPException(status_code=404, detail="Player not found")
-    return LoginResponse(player=player, matches=_player_matches(player))
+    return LoginResponse(player=player, matches=_player_schedule(player, entries))
 
 
 # Tournament Excel layout (fixed column positions, 0-indexed):
@@ -505,8 +527,7 @@ async def upload_sheet(file: UploadFile = File(...), _: dict = Depends(require_a
     if not rows:
         raise HTTPException(status_code=400, detail="Excel file is empty")
 
-    global matches
-    new_matches: list[Match] = []
+    new_entries: list[ScheduleEntry] = []
     for i, row in enumerate(rows):
         if not row or all(c is None or str(c).strip() == "" for c in row):
             continue
@@ -524,13 +545,13 @@ async def upload_sheet(file: UploadFile = File(...), _: dict = Depends(require_a
             raise HTTPException(status_code=422, detail=f"Bad row {i + 1}: {exc}")
         poule = str(_cell(row, COL_POULE) or "").strip()
         club = str(_cell(row, COL_CLUB) or "").strip()
-        new_matches.append(Match(
-            id=len(new_matches) + 1, mat=mat, start_time=start,
-            player1=name, poule=poule, club=club,
+        new_entries.append(ScheduleEntry(
+            id=len(new_entries) + 1, mat=mat, start_time=start,
+            player_name=name, poule=poule, club=club,
         ))
 
-    if not new_matches:
+    if not new_entries:
         raise HTTPException(status_code=400, detail="No player rows found in sheet")
 
-    matches = new_matches
-    return {"status": "ok", "matches": len(matches)}
+    replace_schedule([entry.model_dump() for entry in new_entries])
+    return {"status": "ok", "matches": len(new_entries)}

@@ -8,9 +8,9 @@ User=judo
 Group=judo
 WorkingDirectory=/opt/judo/backend
 EnvironmentFile=/etc/judo/env
-# Single worker on purpose: the schedule is held in memory, so multiple
-# workers would each serve a different schedule. Move the schedule to SQLite
-# before ever raising this number.
+# Single worker on purpose: login rate-limit counters are held in process
+# memory, so extra workers would each get their own (multiplying) limits.
+# The schedule itself lives in SQLite and is shared through the database.
 # --proxy-headers + --forwarded-allow-ips makes uvicorn trust X-Forwarded-For
 # from nginx on localhost, so rate limiting sees real client IPs.
 ExecStart=/opt/judo/backend/.venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips=127.0.0.1
