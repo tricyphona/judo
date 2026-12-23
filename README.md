@@ -327,6 +327,4 @@ Useful starter queries in Grafana: `rate(judo_http_requests_total[1m])` for requ
 
 ## Future ideas (not built yet)
 
-- Floor-plan view of the mats with the player's own mat highlighted
 - Optional phone timer counting down to their next match
-- Real authentication instead of name lookup
