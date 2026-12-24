@@ -9,5 +9,5 @@ export function fmtTime(m) {
   return m.start_time.slice(11, 16)
 }
 
-// 1 minuten buffer: een wedstrijd telt pas als 'gespeeld' ná starttijd + 1 min
-export const MATCH_BUFFER_MIN = 1
+// 1 minuten buffer: een wedstrijd telt pas als 'gespeeld' ná starttijd + 1 uur / 60 minuten
+export const MATCH_BUFFER_MIN = 60
