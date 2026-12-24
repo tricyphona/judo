@@ -5,6 +5,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { getManagerPlayers, managerLogin } from '../api'
 import { navigate } from '../router'
 import { MATCH_BUFFER_MIN, fmtTime, matchMinutes } from '../time'
+import { loadManualMats, saveManualMats } from '../manualMats'
 import PageNav from '../components/PageNav.vue'
 import VenueMap from '../components/VenueMap.vue'
 
@@ -38,11 +39,13 @@ function toggleHighlight() {
   highlightPlayers.value = !highlightPlayers.value
   localStorage.setItem('judo_mgr_highlight', highlightPlayers.value ? '1' : '0')
   manualMats.value = null // back to the default highlight
+  saveManualMats(localStorage, manualMats.value)
 }
 
 // Manual per-mat highlighting: null = follow the default (Highlight my mats
 // setting); an array = explicit set of highlighted mats, toggled by clicking.
-const manualMats = ref(null)
+// Explicit sets are persisted so they survive a page reload.
+const manualMats = ref(loadManualMats(localStorage))
 
 const effectiveHighlight = computed(() =>
   manualMats.value !== null
@@ -55,10 +58,12 @@ function onMatClick(n) {
   manualMats.value = manualMats.value.includes(n)
     ? manualMats.value.filter((m) => m !== n)
     : [...manualMats.value, n]
+  saveManualMats(localStorage, manualMats.value)
 }
 
 function resetHighlight() {
   manualMats.value = null
+  saveManualMats(localStorage, manualMats.value)
 }
 
 function toggleHidePassed() {

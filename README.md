@@ -303,6 +303,31 @@ cd backend
 .venv/bin/python test_db_migration.py
 ```
 
+### Postman / Newman
+
+Import `postman/judo-api.postman_collection.json` and
+`postman/judo-local.postman_environment.json`. The 29 requests cover health,
+authentication, schedule upload and lookup, manager workflows, cleanup, and
+metrics.
+
+**Use only a disposable local backend.** The upload replaces the complete
+schedule, and the manager workflow creates and deletes a temporary user. Do not
+run the collection against production.
+
+With the local backend running, execute from the repository root:
+
+```bash
+npx --yes newman run postman/judo-api.postman_collection.json \
+  --environment postman/judo-local.postman_environment.json \
+  --env-var "adminPassword=your-local-admin-password"
+```
+
+Also set `prometheusToken` with `--env-var` when metrics authentication is
+enabled. `excelFilePath` defaults to `backend/sample_schedule.xlsx`; in Postman,
+attach/select the Excel file if the relative path does not resolve. Rate-limit
+exhaustion and successful admin password changes are intentionally omitted to
+avoid lockouts and changing the admin credentials.
+
 ## Monitoring (Prometheus + Grafana)
 
 The backend exposes Prometheus metrics at **http://localhost:8000/metrics**:

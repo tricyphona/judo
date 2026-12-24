@@ -53,6 +53,10 @@ __pycache__/
 *.db
 *.db-journal
 
+# Local Postman environments may contain credentials
+postman/*.postman_environment.json
+!postman/judo-local.postman_environment.json
+
 # Snowpack dependency directory (https://snowpack.dev/)
 web_modules/
 
