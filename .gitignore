@@ -52,6 +52,7 @@ __pycache__/
 # Local SQLite database (users and schedule entries)
 *.db
 *.db-journal
+backend/users.csv
 
 # Local Postman environments may contain credentials
 postman/*.postman_environment.json
