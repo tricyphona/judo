@@ -204,6 +204,30 @@ name search, passed assignments greyed out. Data refreshes every 30 s and on
 tab focus. Managers can change their own password via **Change password** on
 `/manager/password`.
 
+### Bulk-create manager accounts
+
+`backend/create_users.py` creates managers through the same API as the admin
+UI. Save the accounts locally as `backend/users.csv` with exactly these headers:
+
+```csv
+club,username,password
+Example Club,manager1,replace-with-a-secret
+```
+
+The CSV contains plaintext passwords and is gitignored; do not commit or share
+it. Validate it without making network requests, then explicitly apply it:
+
+```bash
+cd backend
+.venv/bin/python create_users.py --base-url https://judo.example.org users.csv
+.venv/bin/python create_users.py --base-url https://judo.example.org --apply users.csv
+```
+
+The apply command prompts for the admin username and password, logs in via
+`/api/admin/login`, and creates each manager via `/api/admin/users`. It stops on
+the first error; accounts already created remain in place. HTTPS is required
+except for localhost.
+
 ## API
 
 | Method | Path | Description |
