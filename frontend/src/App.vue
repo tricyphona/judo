@@ -1,6 +1,8 @@
 <script setup>
 // App shell: header + route switch between the three parts.
 import { computed, onBeforeUnmount, onMounted } from 'vue'
+import { t } from './i18n'
+import LanguageSwitch from './components/LanguageSwitch.vue'
 import { path, startRouter, stopRouter } from './router'
 import PlayerView from './views/PlayerView.vue'
 import AdminView from './views/AdminView.vue'
@@ -27,8 +29,11 @@ onBeforeUnmount(stopRouter)
 <template>
   <main class="page">
     <header class="header">
-      <h1>Tatami Schedule</h1>
-      <p class="sub">Judo tournament — find your mat and start time</p>
+      <div class="header-top">
+        <h1>{{ t('app.title') }}</h1>
+        <LanguageSwitch />
+      </div>
+      <p class="sub">{{ t('app.subtitle') }}</p>
     </header>
     <component :is="view" />
   </main>

@@ -43,7 +43,7 @@
                 "exec": [
                   "pm.test(\"Status is 404\", function () { pm.response.to.have.status(404); });",
                   "pm.test('Unknown player detail', function () {",
-                  "    pm.expect(pm.response.json().detail).to.eql('Player not found');",
+                  "    pm.expect(pm.response.json().detail).to.eql('Speler niet gevonden');",
                   "});"
                 ]
               }

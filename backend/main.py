@@ -68,7 +68,7 @@ async def metrics_middleware(request: Request, call_next):
 @app.get("/metrics")
 def metrics(request: Request):
     if PROM_TOKEN and request.headers.get("x-prometheus-token") != PROM_TOKEN: 
-        raise HTTPException(status_code=403, detail="Forbidden")
+        raise HTTPException(status_code=403, detail="Verboden")
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 # CORS is only needed when the frontend is served from a different origin
@@ -118,7 +118,7 @@ def _check_rate(key: str, limit: int) -> tuple[float, list[float]]:
     now = perf_counter()
     failures = [t for t in login_failures.get(key, []) if now - t < LOGIN_WINDOW_SEC]
     if len(failures) >= limit:
-        raise HTTPException(status_code=429, detail="Too many attempts. Try again in a few minutes.")
+        raise HTTPException(status_code=429, detail="Te veel pogingen. Probeer het over een paar minuten opnieuw.")
     return now, failures
 
 
@@ -135,7 +135,7 @@ def _check_player_flood(key: str) -> None:
     now = perf_counter()
     hits = [t for t in player_login_hits.get(key, []) if now - t < PLAYER_LOGIN_WINDOW_SEC]
     if len(hits) >= PLAYER_LOGIN_MAX_PER_MIN:
-        raise HTTPException(status_code=429, detail="Too many requests. Please wait a moment.")
+        raise HTTPException(status_code=429, detail="Te veel verzoeken. Wacht even en probeer het opnieuw.")
     hits.append(now)
     player_login_hits[key] = hits
     # Opportunistic cleanup so stale keys don't accumulate forever.
@@ -177,21 +177,21 @@ def _decode_token(request: Request) -> dict:
     try:
         return jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
     except jwt.PyJWTError:
-        raise HTTPException(status_code=401, detail="Login required")
+        raise HTTPException(status_code=401, detail="Inloggen vereist")
 
 
 def require_admin(request: Request) -> dict:
     """Dependency: valid JWT with the admin role. Returns the token payload."""
     payload = _decode_token(request)
     if payload.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Admin role required")
+        raise HTTPException(status_code=403, detail="Beheerdersrol vereist")
     user = get_user(payload["sub"])
     if user is None:
         # Deleted users' tokens stop working immediately.
-        raise HTTPException(status_code=401, detail="Login required")
+        raise HTTPException(status_code=401, detail="Inloggen vereist")
     if payload.get("sv", 0) != user["session_version"]:
         # Password was changed or reset since this token was issued.
-        raise HTTPException(status_code=401, detail="Session expired")
+        raise HTTPException(status_code=401, detail="Sessie verlopen")
     return payload
 
 
@@ -199,12 +199,12 @@ def require_manager(request: Request) -> dict:
     """Dependency: valid JWT with the manager role. Returns the token payload."""
     payload = _decode_token(request)
     if payload.get("role") != "manager":
-        raise HTTPException(status_code=403, detail="Manager role required")
+        raise HTTPException(status_code=403, detail="Teammanagerrol vereist")
     user = get_user(payload["sub"])
     if user is None:
-        raise HTTPException(status_code=401, detail="Login required")
+        raise HTTPException(status_code=401, detail="Inloggen vereist")
     if payload.get("sv", 0) != user["session_version"]:
-        raise HTTPException(status_code=401, detail="Session expired")
+        raise HTTPException(status_code=401, detail="Sessie verlopen")
     return payload
 
 
@@ -238,7 +238,7 @@ def admin_login(req: StaffLoginRequest, request: Request):
     if user is None:
         _record_failure(ip_key, now, ip_failures)
         _record_failure(user_key, now, user_failures)
-        raise HTTPException(status_code=401, detail="Wrong username or password")
+        raise HTTPException(status_code=401, detail="Onjuiste gebruikersnaam of wachtwoord")
     _clear_failures(ip_key)
     _clear_failures(user_key)
     return {"token": _issue_token(user)}
@@ -255,7 +255,7 @@ def manager_players(payload: dict = Depends(require_manager)):
     """Assignments of the manager's own club only (matched via users.club)."""
     user = get_user(payload["sub"])
     if user is None:
-        raise HTTPException(status_code=401, detail="Login required")
+        raise HTTPException(status_code=401, detail="Inloggen vereist")
     club = user["club"]
     players = [
         {
@@ -274,9 +274,9 @@ def manager_players(payload: dict = Depends(require_manager)):
 def _change_own_password(req: PasswordChangeRequest, payload: dict) -> dict:
     """Verify the current password, update the account, and revoke all its JWTs."""
     if verify_user(payload["sub"], req.current_password) is None:
-        raise HTTPException(status_code=400, detail="Current password is wrong")
+        raise HTTPException(status_code=400, detail="Huidig wachtwoord is onjuist")
     if len(req.new_password) < 8:
-        raise HTTPException(status_code=422, detail="New password must be at least 8 characters")
+        raise HTTPException(status_code=422, detail="Nieuw wachtwoord moet minimaal 8 tekens bevatten")
     update_password(payload["sub"], req.new_password, revoke=True)
     return {"status": "ok"}
 
@@ -313,15 +313,15 @@ def create_user_endpoint(req: CreateUserRequest, _: dict = Depends(require_admin
     """Create a new admin or manager account. Admin only."""
     username = req.username.strip()
     if not username:
-        raise HTTPException(status_code=422, detail="Username is required")
+        raise HTTPException(status_code=422, detail="Gebruikersnaam is verplicht")
     if req.role not in ("admin", "manager"):
-        raise HTTPException(status_code=422, detail="Role must be 'admin' or 'manager'")
+        raise HTTPException(status_code=422, detail="Rol moet 'admin' of 'manager' zijn")
     if len(req.password) < 8:
-        raise HTTPException(status_code=422, detail="Password must be at least 8 characters")
+        raise HTTPException(status_code=422, detail="Wachtwoord moet minimaal 8 tekens bevatten")
     try:
         create_user(username, req.role, req.password, req.club.strip())
     except sqlite3.IntegrityError:
-        raise HTTPException(status_code=409, detail="Username already exists")
+        raise HTTPException(status_code=409, detail="Gebruikersnaam bestaat al")
     return {"status": "ok", "username": username}
 
 
@@ -330,9 +330,9 @@ def delete_users_endpoint(req: DeleteUsersRequest, payload: dict = Depends(requi
     """Delete accounts by username. Admin only; you cannot delete yourself."""
     usernames = [u.strip() for u in req.usernames if u.strip()]
     if not usernames:
-        raise HTTPException(status_code=422, detail="No users selected")
+        raise HTTPException(status_code=422, detail="Geen gebruikers geselecteerd")
     if payload["sub"].lower() in {u.lower() for u in usernames}:
-        raise HTTPException(status_code=400, detail="You cannot delete your own account")
+        raise HTTPException(status_code=400, detail="Je kunt je eigen account niet verwijderen")
     deleted = delete_users(usernames)
     return {"status": "ok", "deleted": deleted}
 
@@ -344,12 +344,12 @@ def reset_password(req: ResetPasswordRequest, payload: dict = Depends(require_ad
     change-password endpoint instead (which requires the current password)."""
     username = req.username.strip()
     if username.lower() == payload["sub"].lower():
-        raise HTTPException(status_code=400, detail="Use change password for your own account")
+        raise HTTPException(status_code=400, detail="Gebruik wachtwoord wijzigen voor je eigen account")
     user = get_user(username)
     if user is None:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=404, detail="Gebruiker niet gevonden")
     if len(req.new_password) < 8:
-        raise HTTPException(status_code=422, detail="New password must be at least 8 characters")
+        raise HTTPException(status_code=422, detail="Nieuw wachtwoord moet minimaal 8 tekens bevatten")
     update_password(user["username"], req.new_password, revoke=True)
     return {"status": "ok"}
 
@@ -426,12 +426,12 @@ def _parse_time(value) -> datetime:
             return today + timedelta(hours=t.hour, minutes=t.minute, seconds=t.second)
         except ValueError:
             continue
-    raise ValueError(f"cannot parse time: {value!r}")
+    raise ValueError(f"ongeldige tijd: {value!r}")
 
 
 def _parse_mat(value) -> int:
     if isinstance(value, bool) or value is None:
-        raise ValueError(f"cannot parse mat: {value!r}")
+        raise ValueError(f"ongeldige mat: {value!r}")
     if isinstance(value, int):
         return value
     if isinstance(value, float) and value.is_integer():
@@ -439,7 +439,7 @@ def _parse_mat(value) -> int:
     text = str(value).strip()
     digits = re.sub(r"[^0-9]", "", text)
     if not digits:
-        raise ValueError(f"cannot parse mat: {value!r}")
+        raise ValueError(f"ongeldige mat: {value!r}")
     return int(digits)
 
 
@@ -467,7 +467,7 @@ def login(req: PlayerLoginRequest, request: Request):
     entries = _get_schedule()
     player = _find_player(req.name, entries)
     if player is None:
-        raise HTTPException(status_code=404, detail="Player not found")
+        raise HTTPException(status_code=404, detail="Speler niet gevonden")
     return LoginResponse(player=player, matches=_player_schedule(player, entries))
 
 
@@ -516,15 +516,15 @@ async def upload_sheet(file: UploadFile = File(...), _: dict = Depends(require_a
     row is rejected with 422.
     """
     if not file.filename or not file.filename.lower().endswith((".xls", ".xlsx", ".xlsm")):
-        raise HTTPException(status_code=400, detail="Upload an .xls or .xlsx file")
+        raise HTTPException(status_code=400, detail="Upload een .xls- of .xlsx-bestand")
 
     content = await file.read()
     try:
         rows = _read_rows(content, file.filename)
     except Exception:
-        raise HTTPException(status_code=400, detail="Could not read Excel file")
+        raise HTTPException(status_code=400, detail="Kan Excel-bestand niet lezen")
     if not rows:
-        raise HTTPException(status_code=400, detail="Excel file is empty")
+        raise HTTPException(status_code=400, detail="Excel-bestand is leeg")
 
     new_entries: list[ScheduleEntry] = []
     for i, row in enumerate(rows):
@@ -541,7 +541,7 @@ async def upload_sheet(file: UploadFile = File(...), _: dict = Depends(require_a
         except ValueError as exc:
             if i == 0:
                 continue  # header row
-            raise HTTPException(status_code=422, detail=f"Bad row {i + 1}: {exc}")
+            raise HTTPException(status_code=422, detail=f"Fout in rij {i + 1}: {exc}")
         poule = str(_cell(row, COL_POULE) or "").strip()
         club = str(_cell(row, COL_CLUB) or "").strip()
         new_entries.append(ScheduleEntry(
@@ -550,7 +550,7 @@ async def upload_sheet(file: UploadFile = File(...), _: dict = Depends(require_a
         ))
 
     if not new_entries:
-        raise HTTPException(status_code=400, detail="No player rows found in sheet")
+        raise HTTPException(status_code=400, detail="Geen spelersregels gevonden in het blad")
 
     replace_schedule([entry.model_dump() for entry in new_entries])
     return {"status": "ok", "matches": len(new_entries)}

@@ -5,6 +5,7 @@ import { createUser, getClubs } from '../api'
 import { navigate } from '../router'
 import PageNav from '../components/PageNav.vue'
 import ComboBox from '../components/ComboBox.vue'
+import { apiMessage, message, messageText, t } from '../i18n'
 
 const token = sessionStorage.getItem('judo_admin_token') || ''
 const username = ref('')
@@ -32,12 +33,12 @@ onMounted(async () => {
     }
     if (status === 200) {
       clubs.value = data.clubs
-      if (!clubs.value.length) clubsNote.value = 'No clubs in the uploaded sheet yet.'
+      if (!clubs.value.length) clubsNote.value = message('createUser.noClubs')
     } else {
-      clubsNote.value = 'Club suggestions unavailable — type the club name manually.'
+      clubsNote.value = message('createUser.clubsUnavailable')
     }
   } catch {
-    clubsNote.value = 'Club suggestions unavailable — type the club name manually.'
+    clubsNote.value = message('createUser.clubsUnavailable')
   }
 })
 
@@ -55,13 +56,13 @@ async function submit() {
       return
     }
     if (status !== 200) {
-      error.value = data.detail || 'Could not create user.'
+      error.value = apiMessage(data.detail, 'createUser.failed')
       return
     }
-    msg.value = `Created ${data.username}.`
+    msg.value = message('createUser.created', { username: data.username })
     username.value = password.value = club.value = ''
   } catch {
-    error.value = 'Something went wrong. Please try again in a minute.'
+    error.value = message('common.genericError')
   } finally {
     busy.value = false
   }
@@ -69,37 +70,37 @@ async function submit() {
 </script>
 
 <template>
-  <PageNav back-to="/admin/users" back-label="Back to users" :logout="token ? logout : null" />
+  <PageNav back-to="/admin/users" :back-label="t('nav.backUsers')" :logout="token ? logout : null" />
   <section class="card">
     <template v-if="!token">
-      <h2>Create user</h2>
-      <p class="sub">Please log in as admin first.</p>
+      <h2>{{ t('users.createUser') }}</h2>
+      <p class="sub">{{ t('common.loginFirst', { role: t('common.roleAdmin') }) }}</p>
     </template>
     <template v-else>
-      <h2>Create user</h2>
-      <label for="newuser">Username</label>
-      <input id="newuser" v-model="username" placeholder="e.g. manager1" />
-      <label for="newrole">Role</label>
+      <h2>{{ t('users.createUser') }}</h2>
+      <label for="newuser">{{ t('common.username') }}</label>
+      <input id="newuser" v-model="username" :placeholder="t('createUser.usernamePlaceholder')" />
+      <label for="newrole">{{ t('createUser.role') }}</label>
       <select id="newrole" v-model="role">
-        <option value="manager">Manager</option>
-        <option value="admin">Admin</option>
+        <option value="manager">{{ t('createUser.roleManager') }}</option>
+        <option value="admin">{{ t('createUser.roleAdmin') }}</option>
       </select>
-      <label for="newpw">Password (min. 8 characters)</label>
+      <label for="newpw">{{ t('common.passwordMin') }}</label>
       <input id="newpw" v-model="password" type="password" />
-      <label for="newclub">Club (for managers, optional)</label>
+      <label for="newclub">{{ t('createUser.clubOptional') }}</label>
       <ComboBox
         v-model="club"
         :options="clubs"
         input-id="newclub"
-        placeholder="Type to search clubs…"
+        :placeholder="t('createUser.clubSearch')"
       />
-      <p v-if="clubs.length" class="sub">Suggestions come from the uploaded Excel (column B). Free text is also allowed.</p>
-      <p v-else-if="clubsNote" class="sub">{{ clubsNote }}</p>
+      <p v-if="clubs.length" class="sub">{{ t('createUser.clubHelp') }}</p>
+      <p v-else-if="clubsNote" class="sub">{{ messageText(clubsNote) }}</p>
       <button :disabled="busy || !username || !password" @click="submit">
-        {{ busy ? 'Creating…' : 'Create user' }}
+        {{ busy ? t('createUser.creating') : t('users.createUser') }}
       </button>
-      <p v-if="msg" class="ok">{{ msg }}</p>
-      <p v-if="error" class="error">{{ error }}</p>
+      <p v-if="msg" class="ok">{{ messageText(msg) }}</p>
+      <p v-if="error" class="error">{{ messageText(error) }}</p>
     </template>
   </section>
 </template>

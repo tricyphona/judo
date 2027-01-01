@@ -5,6 +5,7 @@ import { adminLogin, uploadSchedule } from '../api'
 import { consumeAuthNotice } from '../authNotice'
 import { navigate } from '../router'
 import PageNav from '../components/PageNav.vue'
+import { apiMessage, message, messageText, t } from '../i18n'
 
 const adminToken = ref(sessionStorage.getItem('judo_admin_token') || '')
 const adminUsername = ref('')
@@ -27,16 +28,16 @@ async function login() {
   try {
     const { status, data } = await adminLogin(adminUsername.value, adminPassword.value)
     if (status === 401) {
-      adminError.value = 'Wrong username or password.'
+      adminError.value = message('common.wrongCredentials')
       return
     }
-    if (status !== 200) throw new Error('login failed')
+    if (status !== 200) throw new Error('inloggen mislukt')
     adminToken.value = data.token
     sessionStorage.setItem('judo_admin_token', data.token)
     adminUsername.value = ''
     adminPassword.value = ''
   } catch {
-    adminError.value = 'Something went wrong. Please try again in a minute.'
+    adminError.value = message('common.genericError')
   } finally {
     adminBusy.value = false
   }
@@ -58,18 +59,18 @@ async function upload() {
     const { status, data } = await uploadSchedule(uploadFile.value, adminToken.value)
     if (status === 401) {
       logout()
-      adminError.value = 'Session expired. Please log in again.'
+      adminError.value = message('common.sessionExpired')
       return
     }
     if (status !== 200) {
-      adminError.value = data.detail || 'Upload failed. Check the file and try again.'
+      adminError.value = apiMessage(data.detail, 'admin.uploadFailed')
       return
     }
-    uploadMsg.value = `Uploaded ${data.matches} players.`
+    uploadMsg.value = message('admin.uploadedPlayers', { count: data.matches })
     uploadFile.value = null
     if (fileInput.value) fileInput.value.value = ''
   } catch {
-    adminError.value = 'Something went wrong. Please try again in a minute.'
+    adminError.value = message('common.genericError')
   } finally {
     adminBusy.value = false
   }
@@ -77,18 +78,18 @@ async function upload() {
 </script>
 
 <template>
-  <PageNav back-label="Back to player page" :logout="adminToken ? logout : null" />
+  <PageNav :back-label="t('nav.backPlayers')" :logout="adminToken ? logout : null" />
   <section class="card">
     <template v-if="!adminToken">
-      <h2>Admin login</h2>
-      <label for="adminuser">Username</label>
+      <h2>{{ t('admin.loginTitle') }}</h2>
+      <label for="adminuser">{{ t('common.username') }}</label>
       <input
         id="adminuser"
         v-model="adminUsername"
         placeholder="admin"
         @keyup.enter="login"
       />
-      <label for="adminpw">Password</label>
+      <label for="adminpw">{{ t('common.password') }}</label>
       <input
         id="adminpw"
         v-model="adminPassword"
@@ -96,12 +97,12 @@ async function upload() {
         @keyup.enter="login"
       />
       <button :disabled="adminBusy || !adminUsername || !adminPassword" @click="login">
-        {{ adminBusy ? 'Logging in…' : 'Log in' }}
+        {{ adminBusy ? t('common.loggingIn') : t('common.login') }}
       </button>
     </template>
     <template v-else>
-      <h2>Upload schedule</h2>
-      <p class="sub">Excel with columns A start time, B club, D class-poule, F first name, G last name, H mat.</p>
+      <h2>{{ t('admin.uploadTitle') }}</h2>
+      <p class="sub">{{ t('admin.uploadInstructions') }}</p>
       <input
         ref="fileInput"
         type="file"
@@ -109,16 +110,16 @@ async function upload() {
         @change="uploadFile = $event.target.files[0]"
       />
       <button :disabled="adminBusy || !uploadFile" @click="upload">
-        {{ adminBusy ? 'Uploading…' : 'Upload Excel' }}
+        {{ adminBusy ? t('admin.uploading') : t('admin.uploadExcel') }}
       </button>
-      <p v-if="uploadMsg" class="ok">{{ uploadMsg }}</p>
+      <p v-if="uploadMsg" class="ok">{{ messageText(uploadMsg) }}</p>
 
       <div class="btn-row admin-actions">
-        <button class="btn-secondary" @click="navigate('/admin/users')">Manage users</button>
-        <button class="btn-secondary" @click="navigate('/admin/password')">Change password</button>
+        <button class="btn-secondary" @click="navigate('/admin/users')">{{ t('admin.manageUsers') }}</button>
+        <button class="btn-secondary" @click="navigate('/admin/password')">{{ t('common.changePassword') }}</button>
       </div>
     </template>
-    <p v-if="authNotice" class="sub">{{ authNotice }}</p>
-    <p v-if="adminError" class="error">{{ adminError }}</p>
+    <p v-if="authNotice" class="sub">{{ messageText(authNotice) }}</p>
+    <p v-if="adminError" class="error">{{ messageText(adminError) }}</p>
   </section>
 </template>

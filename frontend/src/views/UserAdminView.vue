@@ -5,6 +5,7 @@ import { onMounted, ref } from 'vue'
 import { deleteUsers, listUsers, resetUserPassword } from '../api'
 import { navigate } from '../router'
 import PageNav from '../components/PageNav.vue'
+import { apiMessage, message, messageText, t } from '../i18n'
 
 const token = sessionStorage.getItem('judo_admin_token') || ''
 const users = ref([])
@@ -56,14 +57,14 @@ async function submitReset() {
       return
     }
     if (status !== 200) {
-      error.value = data.detail || 'Could not reset password.'
+      error.value = apiMessage(data.detail, 'users.resetFailed')
       return
     }
-    msg.value = `Password reset for ${resetTarget.value}. Their existing sessions are now invalid.`
+    msg.value = message('users.resetSuccess', { target: resetTarget.value })
     resetTarget.value = ''
     resetPw.value = ''
   } catch {
-    error.value = 'Something went wrong. Please try again in a minute.'
+    error.value = message('common.genericError')
   } finally {
     resetBusy.value = false
   }
@@ -71,7 +72,7 @@ async function submitReset() {
 
 async function removeSelected() {
   if (!selected.value.length) return
-  if (!confirm(`Delete ${selected.value.length} account(s)? This cannot be undone.`)) return
+  if (!confirm(t('users.confirmDelete', { count: selected.value.length }))) return
   error.value = ''
   msg.value = ''
   busy.value = true
@@ -82,15 +83,15 @@ async function removeSelected() {
       return
     }
     if (status !== 200) {
-      error.value = data.detail || 'Could not delete users.'
+      error.value = apiMessage(data.detail, 'users.deleteFailed')
       return
     }
-    msg.value = `Deleted ${data.deleted} account(s).`
+    msg.value = message('users.deleted', { count: data.deleted })
     selected.value = []
     deleteMode.value = false
     await loadUsers()
   } catch {
-    error.value = 'Something went wrong. Please try again in a minute.'
+    error.value = message('common.genericError')
   } finally {
     busy.value = false
   }
@@ -106,7 +107,7 @@ async function loadUsers() {
     }
     if (status === 200) users.value = data.users
   } catch {
-    error.value = 'Something went wrong. Please try again in a minute.'
+    error.value = message('common.genericError')
   }
 }
 
@@ -119,22 +120,22 @@ function logout() {
 </script>
 
 <template>
-  <PageNav back-to="/admin" back-label="Back to admin" :logout="token ? logout : null" />
+  <PageNav back-to="/admin" :back-label="t('nav.backAdmin')" :logout="token ? logout : null" />
   <section class="card">
     <template v-if="!token">
-      <h2>User administration</h2>
-      <p class="sub">Please log in as admin first.</p>
+      <h2>{{ t('users.title') }}</h2>
+      <p class="sub">{{ t('common.loginFirst', { role: t('common.roleAdmin') }) }}</p>
     </template>
     <template v-else>
-      <p v-if="error" class="error">{{ error }}</p>
-      <p v-if="msg" class="ok">{{ msg }}</p>
+      <p v-if="error" class="error">{{ messageText(error) }}</p>
+      <p v-if="msg" class="ok">{{ messageText(msg) }}</p>
 
       <div class="list-header">
-        <h2>Existing users</h2>
+        <h2>{{ t('users.existing') }}</h2>
         <div class="list-actions">
-          <button class="btn-green" @click="navigate('/admin/users/new')">＋ Create user</button>
+          <button class="btn-green" @click="navigate('/admin/users/new')">＋ {{ t('users.createUser') }}</button>
           <button class="btn-danger-outline" @click="toggleDeleteMode">
-            {{ deleteMode ? 'Cancel delete' : 'Delete users…' }}
+            {{ deleteMode ? t('users.cancelDelete') : t('users.deleteUsers') }}
           </button>
         </div>
       </div>
@@ -146,28 +147,28 @@ function logout() {
             class="user-check"
             :checked="selected.includes(u.username)"
             :disabled="u.username.toLowerCase() === ownUsername.toLowerCase()"
-            :title="u.username.toLowerCase() === ownUsername.toLowerCase() ? 'You cannot delete your own account' : ''"
+            :title="u.username.toLowerCase() === ownUsername.toLowerCase() ? t('users.ownAccountDelete') : ''"
             @change="toggleSelect(u.username)"
           />
           <span class="mat">{{ u.username }}</span>
-          <span class="when">{{ u.role }}</span>
+          <span class="when">{{ t(u.role === 'admin' ? 'common.roleAdmin' : 'common.roleManager') }}</span>
           <span class="opp">{{ u.club }}</span>
           <button
             v-if="!deleteMode && u.username.toLowerCase() !== ownUsername.toLowerCase()"
             class="mini-toggle row-action"
             @click="startReset(u.username)"
           >
-            Reset password
+            {{ t('users.resetPassword') }}
           </button>
         </li>
       </ul>
       <div v-if="resetTarget" class="reset-form">
-        <label for="resetpw">New password for {{ resetTarget }} (min. 8 characters)</label>
+        <label for="resetpw">{{ t('users.newPasswordFor', { target: resetTarget }) }}</label>
         <input id="resetpw" v-model="resetPw" type="password" @keyup.enter="submitReset" />
         <button :disabled="resetBusy || resetPw.length < 8" @click="submitReset">
-          {{ resetBusy ? 'Saving…' : 'Set new password' }}
+          {{ resetBusy ? t('common.saving') : t('users.setNewPassword') }}
         </button>
-        <button class="mini-toggle" @click="resetTarget = ''">Cancel</button>
+        <button class="mini-toggle" @click="resetTarget = ''">{{ t('common.cancel') }}</button>
       </div>
       <button
         v-if="deleteMode"
@@ -175,7 +176,7 @@ function logout() {
         :disabled="busy || !selected.length"
         @click="removeSelected"
       >
-        Delete selected ({{ selected.length }})
+        {{ t('users.deleteSelected', { count: selected.length }) }}
       </button>
     </template>
   </section>

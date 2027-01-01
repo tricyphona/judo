@@ -4,6 +4,7 @@
 // warm-up strip on the right, podium bottom-right, entrance bottom-left.
 // Mat geometry lives in this array so highlighting/positions are data-driven.
 import { computed } from 'vue'
+import { t } from '../i18n'
 
 const props = defineProps({
   // Mat number (player page) or array of mat numbers (manager page) to highlight.
@@ -35,7 +36,7 @@ const mats = [
 </script>
 
 <template>
-  <svg class="venue-map" viewBox="0 0 48 26" role="img" aria-label="Venue floor plan with mats 1 to 9">
+  <svg class="venue-map" viewBox="0 0 48 26" role="img" :aria-label="t('map.label')">
     <defs>
       <marker
         id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
@@ -51,11 +52,11 @@ const mats = [
 
     <!-- Warm-up area on the right: plain rectangle again -->
     <rect x="41" y="3" width="6" height="16" class="map-area" />
-    <text transform="translate(44.6 11) rotate(-90)" text-anchor="middle" class="map-label">Warm-up</text>
+    <text transform="translate(44.6 11) rotate(-90)" text-anchor="middle" class="map-label">{{ t('map.warmup') }}</text>
 
     <!-- Podium, bottom-right, directly below the warm-up area -->
     <rect x="41" y="19.5" width="6" height="3" class="map-area" />
-    <text x="44" y="21.4" text-anchor="middle" class="map-label small">Podium</text>
+    <text x="44" y="21.4" text-anchor="middle" class="map-label small">{{ t('map.podium') }}</text>
 
     <!-- Competition mats -->
     <g v-for="m in mats" :key="m.n">
@@ -75,6 +76,6 @@ const mats = [
 
     <!-- Entrance, bottom-left, with arrow pointing into the hall -->
     <line x1="4" y1="25.4" x2="4" y2="20" stroke="#f87171" stroke-width="0.35" class="map-arrow" marker-end="url(#arrow)" />
-    <text x="5.5" y="25.2" class="map-label">Ingang</text>
+    <text x="5.5" y="25.2" class="map-label">{{ t('map.entrance') }}</text>
   </svg>
 </template>

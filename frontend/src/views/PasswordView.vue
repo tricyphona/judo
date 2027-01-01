@@ -6,6 +6,7 @@ import { changeAdminPassword, changeManagerPassword } from '../api'
 import { setAuthNotice } from '../authNotice'
 import { navigate } from '../router'
 import PageNav from '../components/PageNav.vue'
+import { apiMessage, message, messageText, t } from '../i18n'
 
 const props = defineProps({
   role: { type: String, default: 'admin' },
@@ -14,7 +15,6 @@ const isManager = props.role === 'manager'
 const tokenKey = isManager ? 'judo_manager_token' : 'judo_admin_token'
 const token = sessionStorage.getItem(tokenKey) || ''
 const backTo = isManager ? '/manager' : '/admin'
-const backLabel = isManager ? 'Back to manager' : 'Back to admin'
 const changePasswordRequest = isManager ? changeManagerPassword : changeAdminPassword
 const currentPw = ref('')
 const newPw = ref('')
@@ -27,32 +27,32 @@ function logout() {
   navigate(backTo)
 }
 
-function redirectToLogin(message) {
-  setAuthNotice(sessionStorage, message)
+function redirectToLogin(notice) {
+  setAuthNotice(sessionStorage, notice)
   logout()
 }
 
 async function changePassword() {
   pwError.value = ''
   if (newPw.value !== confirmPw.value) {
-    pwError.value = "New passwords don't match."
+    pwError.value = message('password.mismatch')
     return
   }
   pwBusy.value = true
   try {
     const { status, data } = await changePasswordRequest(currentPw.value, newPw.value, token)
     if (status === 401) {
-      redirectToLogin('Session expired. Please log in again.')
+      redirectToLogin('common.sessionExpired')
       return
     }
     if (status !== 200) {
-      pwError.value = data.detail || 'Could not change password.'
+      pwError.value = apiMessage(data.detail, 'password.failed')
       return
     }
     currentPw.value = newPw.value = confirmPw.value = ''
-    redirectToLogin('Password updated. Please log in again with your new password.')
+    redirectToLogin('password.changed')
   } catch {
-    pwError.value = 'Something went wrong. Please try again in a minute.'
+    pwError.value = message('common.genericError')
   } finally {
     pwBusy.value = false
   }
@@ -60,27 +60,27 @@ async function changePassword() {
 </script>
 
 <template>
-  <PageNav :back-to="backTo" :back-label="backLabel" :logout="token ? logout : null" />
+  <PageNav :back-to="backTo" :back-label="t(isManager ? 'nav.backManager' : 'nav.backAdmin')" :logout="token ? logout : null" />
   <section class="card">
     <template v-if="!token">
-      <h2>Change password</h2>
-      <p class="sub">Please log in as {{ isManager ? 'manager' : 'admin' }} first.</p>
+      <h2>{{ t('common.changePassword') }}</h2>
+      <p class="sub">{{ t('common.loginFirst', { role: t(isManager ? 'common.roleManager' : 'common.roleAdmin') }) }}</p>
     </template>
     <template v-else>
-      <h2>Change password</h2>
-      <label for="curpw">Current password</label>
+      <h2>{{ t('common.changePassword') }}</h2>
+      <label for="curpw">{{ t('password.current') }}</label>
       <input id="curpw" v-model="currentPw" type="password" />
-      <label for="newpw">New password (min. 8 characters)</label>
+      <label for="newpw">{{ t('password.newMin') }}</label>
       <input id="newpw" v-model="newPw" type="password" />
-      <label for="confirmpw">Repeat new password</label>
+      <label for="confirmpw">{{ t('password.repeat') }}</label>
       <input id="confirmpw" v-model="confirmPw" type="password" @keyup.enter="changePassword" />
       <button
         :disabled="pwBusy || !currentPw || !newPw || !confirmPw"
         @click="changePassword"
       >
-        {{ pwBusy ? 'Saving…' : 'Change password' }}
+        {{ pwBusy ? t('common.saving') : t('common.changePassword') }}
       </button>
-      <p v-if="pwError" class="error">{{ pwError }}</p>
+      <p v-if="pwError" class="error">{{ messageText(pwError) }}</p>
     </template>
   </section>
 </template>

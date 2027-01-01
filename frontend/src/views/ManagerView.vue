@@ -16,6 +16,7 @@ import {
 } from '../mats'
 import PageNav from '../components/PageNav.vue'
 import VenueMap from '../components/VenueMap.vue'
+import { message, messageText, t } from '../i18n'
 
 const token = ref(sessionStorage.getItem('judo_manager_token') || '')
 const username = ref('')
@@ -87,16 +88,16 @@ async function login() {
   try {
     const { status, data } = await managerLogin(username.value, password.value)
     if (status === 401) {
-      error.value = 'Wrong username or password.'
+      error.value = message('common.wrongCredentials')
       return
     }
-    if (status !== 200) throw new Error('login failed')
+    if (status !== 200) throw new Error('inloggen mislukt')
     token.value = data.token
     sessionStorage.setItem('judo_manager_token', data.token)
     username.value = password.value = ''
     await loadPlayers()
   } catch {
-    error.value = 'Something went wrong. Please try again in a minute.'
+    error.value = message('common.genericError')
   } finally {
     busy.value = false
   }
@@ -115,7 +116,7 @@ async function loadPlayers() {
     const { status, data } = await getManagerPlayers(token.value)
     if (status === 401) {
       logout()
-      error.value = 'Session expired. Please log in again.'
+      error.value = message('common.sessionExpired')
       return
     }
     if (status === 200) {
@@ -153,9 +154,9 @@ const isPassed = (p) => matchMinutes(p) < nowMinutes.value - MATCH_BUFFER_MIN
 const activeConfigLabel = computed(() => {
   const parts = []
   if (sortBy.value !== 'time' || sortDir.value !== 1) {
-    parts.push(`${sortBy.value === 'mat' ? 'Mat' : 'Time'} ${sortDir.value === 1 ? '↑' : '↓'}`)
+    parts.push(`${t(sortBy.value === 'mat' ? 'common.mat' : 'common.time')} ${sortDir.value === 1 ? '↑' : '↓'}`)
   }
-  if (matFilter.value) parts.push(`Mat ${matFilter.value}`)
+  if (matFilter.value) parts.push(t('mat.number', { number: matFilter.value }))
   return parts.join(' · ')
 })
 
@@ -194,54 +195,54 @@ function toggleSort(key) {
 </script>
 
 <template>
-  <PageNav back-label="Back to player page" :logout="token ? logout : null">
+  <PageNav :back-label="t('nav.backPlayers')" :logout="token ? logout : null">
     <template #actions>
       <button v-if="token" class="btn-back" @click="navigate('/manager/password')">
-        Change password
+        {{ t('common.changePassword') }}
       </button>
     </template>
   </PageNav>
   <!-- Manager login -->
   <section v-if="!token" class="card">
-    <h2>Team manager login</h2>
-    <p v-if="authNotice" class="sub">{{ authNotice }}</p>
-    <label for="mgruser">Username</label>
+    <h2>{{ t('manager.loginTitle') }}</h2>
+    <p v-if="authNotice" class="sub">{{ messageText(authNotice) }}</p>
+    <label for="mgruser">{{ t('common.username') }}</label>
     <input id="mgruser" v-model="username" @keyup.enter="login" />
-    <label for="mgrpw">Password</label>
+    <label for="mgrpw">{{ t('common.password') }}</label>
     <input id="mgrpw" v-model="password" type="password" @keyup.enter="login" />
     <button :disabled="busy || !username || !password" @click="login">
-      {{ busy ? 'Logging in…' : 'Log in' }}
+      {{ busy ? t('common.loggingIn') : t('common.login') }}
     </button>
-    <p v-if="error" class="error">{{ error }}</p>
+    <p v-if="error" class="error">{{ messageText(error) }}</p>
   </section>
 
   <!-- Club overview -->
   <section v-else>
-    <p v-if="error" class="error banner">{{ error }}</p>
+    <p v-if="error" class="error banner">{{ messageText(error) }}</p>
     <div class="card">
-      <h2>{{ club || 'Your players' }}</h2>
-      <p v-if="matPendingState === 'all'" class="sub">{{ SCHEDULE_PENDING }}</p>
-      <p v-else-if="matPendingState === 'some'" class="sub">{{ SOME_FINAL_MAT_PENDING }}</p>
+      <h2>{{ club || t('manager.yourPlayers') }}</h2>
+      <p v-if="matPendingState === 'all'" class="sub">{{ t(SCHEDULE_PENDING) }}</p>
+      <p v-else-if="matPendingState === 'some'" class="sub">{{ t(SOME_FINAL_MAT_PENDING) }}</p>
       <div class="btn-row manager-map-actions">
         <button class="btn-subtle" :class="{ active: showMap }" @click="toggleMap">
-          {{ showMap ? 'Hide map' : 'Show map' }}
+          {{ showMap ? t('common.hideMap') : t('common.showMap') }}
         </button>
         <button
           v-if="showMap"
           class="btn-subtle"
           :class="{ active: highlightPlayers }"
           @click="toggleHighlight"
-          title="Highlight the mats where your players are expected"
+          :title="t('manager.highlightTitle')"
         >
-          Highlight my mats
+          {{ t('manager.highlightMyMats') }}
         </button>
         <button
           v-if="showMap && manualMats !== null"
           class="btn-subtle"
           @click="resetHighlight"
-          title="Restore the default highlight"
+          :title="t('manager.resetHighlightTitle')"
         >
-          Reset highlight
+          {{ t('manager.resetHighlight') }}
         </button>
       </div>
       <VenueMap
@@ -251,15 +252,15 @@ function toggleSort(key) {
         class="manager-map"
         @mat-click="onMatClick"
       />
-      <p v-if="showMap" class="sub">Click a mat to toggle its highlight.</p>
-      <input v-model="search" placeholder="Search player…" class="search" />
+      <p v-if="showMap" class="sub">{{ t('manager.mapClickHint') }}</p>
+      <input v-model="search" :placeholder="t('manager.searchPlaceholder')" class="search" />
       <div class="btn-row manager-actions">
         <button
           class="btn-secondary"
           :class="{ active: showControls }"
           @click="showControls = !showControls"
         >
-          Sort &amp; filter {{ showControls ? '−' : '+' }}
+          {{ t('manager.sortFilter') }} {{ showControls ? '−' : '+' }}
           <span v-if="activeConfigLabel" class="config-summary">{{ activeConfigLabel }}</span>
         </button>
         <button
@@ -267,21 +268,21 @@ function toggleSort(key) {
           :class="{ active: hidePassed }"
           @click="toggleHidePassed"
         >
-          {{ hidePassed ? 'Toon gespeelde wedstrijden' : 'Verberg gespeelde wedstrijden' }}
+          {{ hidePassed ? t('common.showPassed') : t('common.hidePassed') }}
         </button>
       </div>
       <div v-show="showControls" class="controls">
         <div class="btn-row">
           <button class="chip" :class="{ active: sortBy === 'mat' }" @click="toggleSort('mat')">
-            Mat{{ sortBy === 'mat' ? (sortDir === 1 ? ' ↑' : ' ↓') : '' }}
+            {{ t('common.mat') }}{{ sortBy === 'mat' ? (sortDir === 1 ? ' ↑' : ' ↓') : '' }}
           </button>
           <button class="chip" :class="{ active: sortBy === 'time' }" @click="toggleSort('time')">
-            Time{{ sortBy === 'time' ? (sortDir === 1 ? ' ↑' : ' ↓') : '' }}
+            {{ t('common.time') }}{{ sortBy === 'time' ? (sortDir === 1 ? ' ↑' : ' ↓') : '' }}
           </button>
         </div>
         <div class="btn-row">
           <button class="chip" :class="{ active: matFilter === 0 }" @click="matFilter = 0">
-            All mats
+            {{ t('manager.allMats') }}
           </button>
           <button
             v-for="mat in mats"
@@ -301,7 +302,7 @@ function toggleSort(key) {
           <span class="opp">{{ p.name }}<span v-if="p.poule" class="poule"> · {{ p.poule }}</span></span>
         </li>
       </ul>
-      <p v-if="!visiblePlayers.length" class="sub">No players found.</p>
+      <p v-if="!visiblePlayers.length" class="sub">{{ t('manager.noPlayers') }}</p>
     </div>
   </section>
 </template>

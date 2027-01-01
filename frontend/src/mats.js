@@ -1,6 +1,9 @@
-export const FINAL_MAT_PENDING = 'De definitieve mat wordt nog bepaald.'
-export const SCHEDULE_PENDING = 'Het schema wordt nog gemaakt. De definitieve matten volgen later.'
-export const SOME_FINAL_MAT_PENDING = 'Voor sommige wedstrijden is de definitieve mat nog niet bekend.'
+import { t } from './i18n.js'
+
+// Translation keys are resolved at render time so locale changes stay reactive.
+export const FINAL_MAT_PENDING = 'mat.finalPending'
+export const SCHEDULE_PENDING = 'mat.schedulePending'
+export const SOME_FINAL_MAT_PENDING = 'mat.somePending'
 
 export function isKnownMat(mat) {
   return Number.isInteger(mat) && mat > 0
@@ -11,7 +14,7 @@ export function knownMatNumbers(values) {
 }
 
 export function matLabel(mat) {
-  return isKnownMat(mat) ? `Mat ${mat}` : 'Mat TBD'
+  return isKnownMat(mat) ? t('mat.number', { number: mat }) : t('mat.unknown')
 }
 
 export function pendingMatState(entries) {

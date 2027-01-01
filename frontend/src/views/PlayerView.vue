@@ -12,6 +12,7 @@ import {
   pendingMatState,
 } from '../mats'
 import VenueMap from '../components/VenueMap.vue'
+import { apiMessage, message, messageText, t } from '../i18n'
 
 const player = ref(localStorage.getItem('judo_player') || '')
 const now = ref(new Date())
@@ -42,12 +43,12 @@ function startPolling() {
 
 // A lookup that says "no such player" or "slow down" must stop the polling:
 // continuing to hammer an unknown name is what got users rate-limited.
-function clearPlayer(message) {
+function clearPlayer(value) {
   stopPolling()
   player.value = ''
   myMatches.value = []
   localStorage.removeItem('judo_player')
-  error.value = message
+  error.value = value
 }
 
 async function refreshMyMatches() {
@@ -57,12 +58,12 @@ async function refreshMyMatches() {
     const { status, data } = await playerLogin(player.value)
     if (status === 200) { myMatches.value = data.matches; return }
     if (status === 404) {
-      clearPlayer(`No player found named "${player.value}". Check the spelling or look up again.`)
+      clearPlayer(message('player.notFoundRefresh', { name: player.value }))
       return
     }
     if (status === 429) {
       stopPolling()
-      error.value = data.detail || 'Too many requests — polling paused. Reload to retry.'
+      error.value = apiMessage(data.detail, 'player.tooManyPolling')
     }
   } catch {
     // silent: next poll or reload will pick it up
@@ -94,20 +95,20 @@ async function loadSchedule(name) {
     const { status, data } = await playerLogin(name)
     if (status === 404) {
       // unknown name: clear any stale stored player so nothing keeps polling
-      clearPlayer(`No player found named "${name}". Check the spelling.`)
+      clearPlayer(message('player.notFound', { name }))
       return
     }
     if (status === 429) {
-      error.value = data.detail || 'Too many requests. Please wait a moment and try again.'
+      error.value = apiMessage(data.detail, 'player.tooMany')
       return
     }
-    if (status !== 200) throw new Error('login failed')
+    if (status !== 200) throw new Error('inloggen mislukt')
     player.value = data.player
     myMatches.value = data.matches
     localStorage.setItem('judo_player', data.player)
     startPolling()
   } catch {
-    error.value = 'Something went wrong. Please try again in a minute.'
+    error.value = message('common.genericError')
   } finally {
     loading.value = false
   }
@@ -147,41 +148,41 @@ const matPendingState = computed(() => pendingMatState(myMatches.value))
 <template>
   <!-- Login view -->
   <section v-if="!player" class="card login-card">
-    <label for="name">Your name</label>
+    <label for="name">{{ t('player.yourName') }}</label>
     <input
       id="name"
       v-model="nameInput"
-      placeholder="e.g. Anna de Vries"
+      :placeholder="t('player.namePlaceholder')"
       @keyup.enter="login"
     />
     <button :disabled="loading || !nameInput.trim()" @click="login">
-      {{ loading ? 'Looking you up…' : 'Find my matches' }}
+      {{ loading ? t('player.lookingUp') : t('player.findMatches') }}
     </button>
-    <p v-if="error" class="error">{{ error }}</p>
+    <p v-if="error" class="error">{{ messageText(error) }}</p>
   </section>
 
   <!-- Personal schedule view -->
   <section v-else>
-    <p v-if="matPendingState === 'all'" class="sub">{{ SCHEDULE_PENDING }}</p>
-    <p v-else-if="matPendingState === 'some'" class="sub">{{ SOME_FINAL_MAT_PENDING }}</p>
-    <p v-if="error" class="error banner">{{ error }}</p>
+    <p v-if="matPendingState === 'all'" class="sub">{{ t(SCHEDULE_PENDING) }}</p>
+    <p v-else-if="matPendingState === 'some'" class="sub">{{ t(SOME_FINAL_MAT_PENDING) }}</p>
+    <p v-if="error" class="error banner">{{ messageText(error) }}</p>
     <div class="card highlight">
-      <p class="hi">Hi {{ player }},</p>
+      <p class="hi">{{ t('player.hi') }} {{ player }},</p>
       <template v-if="nextMatch">
         <p v-if="isKnownMat(nextMatch.mat)" class="big">
-          You are expected at <strong>mat {{ nextMatch.mat }}</strong>
+          {{ t('player.expectedAt') }} <strong>{{ t('player.matNumber', { number: nextMatch.mat }) }}</strong>
         </p>
-        <p v-else class="big">{{ FINAL_MAT_PENDING }}</p>
-        <p class="time">at <strong>{{ fmtTime(nextMatch) }}</strong></p>
-        <p v-if="nextMatch.poule" class="vs">Poule {{ nextMatch.poule }}</p>
+        <p v-else class="big">{{ t(FINAL_MAT_PENDING) }}</p>
+        <p class="time">{{ t('player.at') }} <strong>{{ fmtTime(nextMatch) }}</strong></p>
+        <p v-if="nextMatch.poule" class="vs">{{ t('player.poule') }} {{ nextMatch.poule }}</p>
         <VenueMap
           v-if="showMap && isKnownMat(nextMatch.mat)"
           :highlight-mat="nextMatch.mat"
           class="map-preview"
         />
       </template>
-      <p v-else-if="myMatches.length">All your matches have passed. Good job today!</p>
-      <p v-else-if="!error">No matches scheduled for you yet.</p>
+      <p v-else-if="myMatches.length">{{ t('player.allPassed') }}</p>
+      <p v-else-if="!error">{{ t('player.noMatches') }}</p>
       <div class="btn-row card-actions">
         <button
           v-if="nextMatch && isKnownMat(nextMatch.mat)"
@@ -189,17 +190,17 @@ const matPendingState = computed(() => pendingMatState(myMatches.value))
           :class="{ active: showMap }"
           @click="toggleMap"
         >
-          {{ showMap ? 'Hide map' : 'Show map' }}
+          {{ showMap ? t('common.hideMap') : t('common.showMap') }}
         </button>
-        <button class="ghost" @click="logout">Not you? Switch player</button>
+        <button class="ghost" @click="logout">{{ t('nav.logout') }}</button>
       </div>
     </div>
 
     <div v-if="myMatches.length" class="card">
       <button class="mini-toggle" @click="toggleHidePassed">
-        {{ hidePassed ? 'Toon gespeelde wedstrijden' : 'Verberg gespeelde wedstrijden' }}
+        {{ hidePassed ? t('common.showPassed') : t('common.hidePassed') }}
       </button>
-      <h2>Your matches</h2>
+      <h2>{{ t('player.yourMatches') }}</h2>
       <ul class="match-list">
         <li
           v-for="m in visibleMyMatches"

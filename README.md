@@ -126,6 +126,13 @@ Open http://localhost:5173. A fresh database starts empty — upload a sheet via
 the admin page first (see below), then look up players by name. Later restarts
 retain the uploaded schedule.
 
+### Language selection
+
+The header includes **NL** and **EN** buttons. Dutch is the default; the selected
+language is stored in browser `localStorage` under `judo_locale` and applied to
+the UI, page title, and displayed API error messages immediately. The preference
+is per browser and does not change API data or account roles.
+
 ## Admin: upload the schedule
 
 `POST /api/admin/upload` with an `.xls` or `.xlsx` file (multipart form field `file`).
