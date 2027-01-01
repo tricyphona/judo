@@ -7,7 +7,13 @@ import { consumeAuthNotice } from '../authNotice'
 import { navigate } from '../router'
 import { MATCH_BUFFER_MIN, fmtTime, matchMinutes } from '../time'
 import { loadManualMats, saveManualMats } from '../manualMats'
-import { isKnownMat, knownMatNumbers, matLabel } from '../mats'
+import {
+  SCHEDULE_PENDING,
+  SOME_FINAL_MAT_PENDING,
+  knownMatNumbers,
+  matLabel,
+  pendingMatState,
+} from '../mats'
 import PageNav from '../components/PageNav.vue'
 import VenueMap from '../components/VenueMap.vue'
 
@@ -139,7 +145,7 @@ const mats = computed(() => knownMatNumbers(players.value.map((p) => p.mat)))
 
 // Known mats where this club has players expected — mat 0 stays off the map.
 const playerMats = computed(() => mats.value)
-const hasPendingMats = computed(() => players.value.some((p) => !isKnownMat(p.mat)))
+const matPendingState = computed(() => pendingMatState(players.value))
 
 const nowMinutes = computed(() => now.value.getHours() * 60 + now.value.getMinutes())
 const isPassed = (p) => matchMinutes(p) < nowMinutes.value - MATCH_BUFFER_MIN
@@ -214,6 +220,8 @@ function toggleSort(key) {
     <p v-if="error" class="error banner">{{ error }}</p>
     <div class="card">
       <h2>{{ club || 'Your players' }}</h2>
+      <p v-if="matPendingState === 'all'" class="sub">{{ SCHEDULE_PENDING }}</p>
+      <p v-else-if="matPendingState === 'some'" class="sub">{{ SOME_FINAL_MAT_PENDING }}</p>
       <div class="btn-row manager-map-actions">
         <button class="btn-subtle" :class="{ active: showMap }" @click="toggleMap">
           {{ showMap ? 'Hide map' : 'Show map' }}
@@ -286,7 +294,6 @@ function toggleSort(key) {
           </button>
         </div>
       </div>
-      <p v-if="hasPendingMats" class="sub">Some final mats are still being determined.</p>
       <ul class="match-list">
         <li v-for="p in visiblePlayers" :key="p.name" :class="{ passed: isPassed(p) }">
           <span class="mat">{{ matLabel(p.mat) }}</span>

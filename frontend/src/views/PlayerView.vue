@@ -3,7 +3,14 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { playerLogin } from '../api'
 import { MATCH_BUFFER_MIN, fmtTime, matchMinutes } from '../time'
-import { FINAL_MAT_PENDING, isKnownMat, matLabel } from '../mats'
+import {
+  FINAL_MAT_PENDING,
+  SCHEDULE_PENDING,
+  SOME_FINAL_MAT_PENDING,
+  isKnownMat,
+  matLabel,
+  pendingMatState,
+} from '../mats'
 import VenueMap from '../components/VenueMap.vue'
 
 const player = ref(localStorage.getItem('judo_player') || '')
@@ -134,6 +141,7 @@ const nextMatch = computed(
 const visibleMyMatches = computed(() =>
   hidePassed.value ? myMatches.value.filter((m) => !isPassed(m)) : myMatches.value,
 )
+const matPendingState = computed(() => pendingMatState(myMatches.value))
 </script>
 
 <template>
@@ -154,6 +162,8 @@ const visibleMyMatches = computed(() =>
 
   <!-- Personal schedule view -->
   <section v-else>
+    <p v-if="matPendingState === 'all'" class="sub">{{ SCHEDULE_PENDING }}</p>
+    <p v-else-if="matPendingState === 'some'" class="sub">{{ SOME_FINAL_MAT_PENDING }}</p>
     <p v-if="error" class="error banner">{{ error }}</p>
     <div class="card highlight">
       <p class="hi">Hi {{ player }},</p>
