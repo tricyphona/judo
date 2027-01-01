@@ -36,7 +36,8 @@ time; admins upload an Excel schedule; managers see their own club's players.
   re-add demo data or a seed endpoint.
 - **Excel layout is fixed columns**: A time, B club, D poule, F first name, G last name, H mat.
 - **Auth**: JWT HS256 with `sub`/`role`/`sv` claims; admin vs manager roles;
-  `session_version` revokes sessions on password reset; deleted users' tokens die immediately.
+  `session_version` revokes sessions on self-service password change and admin
+  reset; deleted users' tokens die immediately.
 - **Rate limits**: staff login = per-IP AND per-username (5 per 5 min) — keep this
   brute-force protection, counted in memory by the single worker. Player
   lookup = coarse per-IP flood cap only (120/min, no failure tracking or backoff) —

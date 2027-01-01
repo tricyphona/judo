@@ -181,8 +181,10 @@ start time, mat and class & poule.
 - **Change password**: logged-in admins and managers can change their own
   password on `/admin/password` or `/manager/password` (`POST
   /api/admin/password` or `POST /api/manager/password`, requires the current
-  password, min. 8 characters); the new hash is stored in SQLite. Existing
-  JWTs stay valid until their expiry.
+  password, min. 8 characters); the new hash is stored in SQLite. This bumps
+  `session_version`, revoking **all existing JWTs for that user**, including
+  the current browser token. The frontend returns to the login page so the
+  user can authenticate again with the new password.
 - **Admin password reset**: on `/admin/users`, each row has a **Reset password**
   action (`POST /api/admin/users/reset-password`). This bumps the user's
   `session_version`, which is embedded in the JWT (`sv` claim) — so the

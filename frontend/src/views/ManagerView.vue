@@ -3,9 +3,11 @@
 // own club's players — time, mat, name — with sort, mat filter and search.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { getManagerPlayers, managerLogin } from '../api'
+import { consumeAuthNotice } from '../authNotice'
 import { navigate } from '../router'
 import { MATCH_BUFFER_MIN, fmtTime, matchMinutes } from '../time'
 import { loadManualMats, saveManualMats } from '../manualMats'
+import { isKnownMat, knownMatNumbers, matLabel } from '../mats'
 import PageNav from '../components/PageNav.vue'
 import VenueMap from '../components/VenueMap.vue'
 
@@ -13,6 +15,7 @@ const token = ref(sessionStorage.getItem('judo_manager_token') || '')
 const username = ref('')
 const password = ref('')
 const error = ref('')
+const authNotice = ref('')
 const busy = ref(false)
 
 const club = ref('')
@@ -74,6 +77,7 @@ function toggleHidePassed() {
 async function login() {
   busy.value = true
   error.value = ''
+  authNotice.value = ''
   try {
     const { status, data } = await managerLogin(username.value, password.value)
     if (status === 401) {
@@ -118,6 +122,7 @@ async function loadPlayers() {
 }
 
 onMounted(() => {
+  authNotice.value = consumeAuthNotice(sessionStorage)
   clockTimer = setInterval(() => { now.value = new Date() }, 60_000)
   pollTimer = setInterval(loadPlayers, 30_000)
   window.addEventListener('focus', loadPlayers)
@@ -130,12 +135,11 @@ onBeforeUnmount(() => {
   window.removeEventListener('focus', loadPlayers)
 })
 
-const mats = computed(() =>
-  [...new Set(players.value.map((p) => p.mat))].sort((a, b) => a - b),
-)
+const mats = computed(() => knownMatNumbers(players.value.map((p) => p.mat)))
 
-// Mats where this club has players expected — only used when highlighting is on.
+// Known mats where this club has players expected — mat 0 stays off the map.
 const playerMats = computed(() => mats.value)
+const hasPendingMats = computed(() => players.value.some((p) => !isKnownMat(p.mat)))
 
 const nowMinutes = computed(() => now.value.getHours() * 60 + now.value.getMinutes())
 const isPassed = (p) => matchMinutes(p) < nowMinutes.value - MATCH_BUFFER_MIN
@@ -194,6 +198,7 @@ function toggleSort(key) {
   <!-- Manager login -->
   <section v-if="!token" class="card">
     <h2>Team manager login</h2>
+    <p v-if="authNotice" class="sub">{{ authNotice }}</p>
     <label for="mgruser">Username</label>
     <input id="mgruser" v-model="username" @keyup.enter="login" />
     <label for="mgrpw">Password</label>
@@ -277,13 +282,14 @@ function toggleSort(key) {
             :class="{ active: matFilter === mat }"
             @click="matFilter = mat"
           >
-            Mat {{ mat }}
+            {{ matLabel(mat) }}
           </button>
         </div>
       </div>
+      <p v-if="hasPendingMats" class="sub">Some final mats are still being determined.</p>
       <ul class="match-list">
         <li v-for="p in visiblePlayers" :key="p.name" :class="{ passed: isPassed(p) }">
-          <span class="mat">Mat {{ p.mat }}</span>
+          <span class="mat">{{ matLabel(p.mat) }}</span>
           <span class="when">{{ fmtTime(p) }}</span>
           <span class="opp">{{ p.name }}<span v-if="p.poule" class="poule"> · {{ p.poule }}</span></span>
         </li>

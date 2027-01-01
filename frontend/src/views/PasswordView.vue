@@ -1,7 +1,9 @@
 <script setup>
 // Password part (/admin/password or /manager/password): change your own password.
+// A successful change revokes the current token, so return to the login page.
 import { ref } from 'vue'
 import { changeAdminPassword, changeManagerPassword } from '../api'
+import { setAuthNotice } from '../authNotice'
 import { navigate } from '../router'
 import PageNav from '../components/PageNav.vue'
 
@@ -17,7 +19,6 @@ const changePasswordRequest = isManager ? changeManagerPassword : changeAdminPas
 const currentPw = ref('')
 const newPw = ref('')
 const confirmPw = ref('')
-const pwMsg = ref('')
 const pwError = ref('')
 const pwBusy = ref(false)
 
@@ -26,9 +27,13 @@ function logout() {
   navigate(backTo)
 }
 
+function redirectToLogin(message) {
+  setAuthNotice(sessionStorage, message)
+  logout()
+}
+
 async function changePassword() {
   pwError.value = ''
-  pwMsg.value = ''
   if (newPw.value !== confirmPw.value) {
     pwError.value = "New passwords don't match."
     return
@@ -37,15 +42,15 @@ async function changePassword() {
   try {
     const { status, data } = await changePasswordRequest(currentPw.value, newPw.value, token)
     if (status === 401) {
-      logout()
+      redirectToLogin('Session expired. Please log in again.')
       return
     }
     if (status !== 200) {
       pwError.value = data.detail || 'Could not change password.'
       return
     }
-    pwMsg.value = 'Password updated.'
     currentPw.value = newPw.value = confirmPw.value = ''
+    redirectToLogin('Password updated. Please log in again with your new password.')
   } catch {
     pwError.value = 'Something went wrong. Please try again in a minute.'
   } finally {
@@ -75,7 +80,6 @@ async function changePassword() {
       >
         {{ pwBusy ? 'Saving…' : 'Change password' }}
       </button>
-      <p v-if="pwMsg" class="ok">{{ pwMsg }}</p>
       <p v-if="pwError" class="error">{{ pwError }}</p>
     </template>
   </section>

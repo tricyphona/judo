@@ -171,7 +171,9 @@ r = client.post("/api/admin/password", headers=AUTH, json={"current_password": "
 assert r.status_code == 422, r.text
 r = client.post("/api/admin/password", headers=AUTH, json={"current_password": "testpw", "new_password": "newsecret123"})
 assert r.status_code == 200, r.text
-print("change password ok")
+r = client.get("/api/admin/users", headers=AUTH)
+assert r.status_code == 401, r.text  # self-change revokes the current session too
+print("change password ok; existing token revoked")
 
 # old password no longer works, new one does
 r = client.post("/api/admin/login", json={"username": "admin", "password": "testpw"})
@@ -245,7 +247,7 @@ assert r.status_code == 422, r.text
 r = client.post("/api/manager/password", headers=mgr_auth, json={"current_password": "managerpw123", "new_password": "managerpw456"})
 assert r.status_code == 200, r.text
 r = client.get("/api/manager/players", headers=mgr_auth)
-assert r.status_code == 200, r.text  # self-change keeps the current session valid
+assert r.status_code == 401, r.text  # self-change revokes the current session too
 r = client.post("/api/manager/login", json={"username": "mgr1", "password": "managerpw123"})
 assert r.status_code == 401, r.text  # old password no longer works
 r = client.post("/api/manager/login", json={"username": "mgr1", "password": "managerpw456"})

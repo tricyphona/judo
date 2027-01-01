@@ -3,6 +3,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { playerLogin } from '../api'
 import { MATCH_BUFFER_MIN, fmtTime, matchMinutes } from '../time'
+import { FINAL_MAT_PENDING, isKnownMat, matLabel } from '../mats'
 import VenueMap from '../components/VenueMap.vue'
 
 const player = ref(localStorage.getItem('judo_player') || '')
@@ -157,15 +158,27 @@ const visibleMyMatches = computed(() =>
     <div class="card highlight">
       <p class="hi">Hi {{ player }},</p>
       <template v-if="nextMatch">
-        <p class="big">You are expected at <strong>mat {{ nextMatch.mat }}</strong></p>
+        <p v-if="isKnownMat(nextMatch.mat)" class="big">
+          You are expected at <strong>mat {{ nextMatch.mat }}</strong>
+        </p>
+        <p v-else class="big">{{ FINAL_MAT_PENDING }}</p>
         <p class="time">at <strong>{{ fmtTime(nextMatch) }}</strong></p>
         <p v-if="nextMatch.poule" class="vs">Poule {{ nextMatch.poule }}</p>
-        <VenueMap v-if="showMap" :highlight-mat="nextMatch.mat" class="map-preview" />
+        <VenueMap
+          v-if="showMap && isKnownMat(nextMatch.mat)"
+          :highlight-mat="nextMatch.mat"
+          class="map-preview"
+        />
       </template>
       <p v-else-if="myMatches.length">All your matches have passed. Good job today!</p>
       <p v-else-if="!error">No matches scheduled for you yet.</p>
       <div class="btn-row card-actions">
-        <button v-if="nextMatch" class="btn-subtle" :class="{ active: showMap }" @click="toggleMap">
+        <button
+          v-if="nextMatch && isKnownMat(nextMatch.mat)"
+          class="btn-subtle"
+          :class="{ active: showMap }"
+          @click="toggleMap"
+        >
           {{ showMap ? 'Hide map' : 'Show map' }}
         </button>
         <button class="ghost" @click="logout">Not you? Switch player</button>
@@ -183,7 +196,7 @@ const visibleMyMatches = computed(() =>
           :key="m.id"
           :class="{ passed: isPassed(m), next: m === nextMatch }"
         >
-          <span class="mat">Mat {{ m.mat }}</span>
+          <span class="mat">{{ matLabel(m.mat) }}</span>
           <span class="when">{{ fmtTime(m) }}</span>
           <span v-if="m.poule" class="opp">{{ m.poule }}</span>
         </li>

@@ -7,7 +7,7 @@
     "dev": "vite",
     "dev:lan": "vite --host 0.0.0.0",
     "build": "vite build",
-    "test": "node --test tests/manualMats.test.js",
+    "test": "node --test tests/manualMats.test.js tests/mats.test.js tests/authNotice.test.js",
     "preview": "vite preview"
   },
   "dependencies": {

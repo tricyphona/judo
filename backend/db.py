@@ -103,7 +103,7 @@ def init_db() -> None:
             )
             """
         )
-        # Migration for older DBs: session_version revokes tokens on reset.
+        # Migration for older DBs: session_version revokes tokens on password changes.
         columns = {r["name"] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
         if "session_version" not in columns:
             conn.execute(

@@ -190,7 +190,7 @@ def require_admin(request: Request) -> dict:
         # Deleted users' tokens stop working immediately.
         raise HTTPException(status_code=401, detail="Login required")
     if payload.get("sv", 0) != user["session_version"]:
-        # Password was reset since this token was issued.
+        # Password was changed or reset since this token was issued.
         raise HTTPException(status_code=401, detail="Session expired")
     return payload
 
@@ -272,25 +272,24 @@ def manager_players(payload: dict = Depends(require_manager)):
 
 
 def _change_own_password(req: PasswordChangeRequest, payload: dict) -> dict:
-    """Verify the current password and update only the token's own account."""
+    """Verify the current password, update the account, and revoke all its JWTs."""
     if verify_user(payload["sub"], req.current_password) is None:
         raise HTTPException(status_code=400, detail="Current password is wrong")
     if len(req.new_password) < 8:
         raise HTTPException(status_code=422, detail="New password must be at least 8 characters")
-    update_password(payload["sub"], req.new_password)
+    update_password(payload["sub"], req.new_password, revoke=True)
     return {"status": "ok"}
 
 
 @app.post("/api/admin/password")
 def change_password(req: PasswordChangeRequest, payload: dict = Depends(require_admin)):
-    """Change the logged-in admin's password. Existing JWTs stay valid until
-    their expiry."""
+    """Change the logged-in admin's password and revoke all existing JWTs."""
     return _change_own_password(req, payload)
 
 
 @app.post("/api/manager/password")
 def change_manager_password(req: PasswordChangeRequest, payload: dict = Depends(require_manager)):
-    """Change the logged-in manager's own password. Existing JWTs stay valid."""
+    """Change the logged-in manager's password and revoke all existing JWTs."""
     return _change_own_password(req, payload)
 
 
@@ -359,7 +358,7 @@ def reset_password(req: ResetPasswordRequest, payload: dict = Depends(require_ad
 
 class ScheduleEntry(BaseModel):
     id: int
-    mat: int
+    mat: int  # 0 is a placeholder until the final mat is known
     start_time: datetime
     player_name: str  # full name: "First Last"
     poule: str = ""  # class & poule, e.g. "A1-2"

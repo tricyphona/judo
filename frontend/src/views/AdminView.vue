@@ -1,7 +1,8 @@
 <script setup>
 // Admin part (/admin): password login, then Excel upload.
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { adminLogin, uploadSchedule } from '../api'
+import { consumeAuthNotice } from '../authNotice'
 import { navigate } from '../router'
 import PageNav from '../components/PageNav.vue'
 
@@ -9,14 +10,20 @@ const adminToken = ref(sessionStorage.getItem('judo_admin_token') || '')
 const adminUsername = ref('')
 const adminPassword = ref('')
 const adminError = ref('')
+const authNotice = ref('')
 const adminBusy = ref(false)
 const uploadFile = ref(null)
 const fileInput = ref(null)
 const uploadMsg = ref('')
 
+onMounted(() => {
+  authNotice.value = consumeAuthNotice(sessionStorage)
+})
+
 async function login() {
   adminBusy.value = true
   adminError.value = ''
+  authNotice.value = ''
   try {
     const { status, data } = await adminLogin(adminUsername.value, adminPassword.value)
     if (status === 401) {
@@ -111,6 +118,7 @@ async function upload() {
         <button class="btn-secondary" @click="navigate('/admin/password')">Change password</button>
       </div>
     </template>
+    <p v-if="authNotice" class="sub">{{ authNotice }}</p>
     <p v-if="adminError" class="error">{{ adminError }}</p>
   </section>
 </template>
